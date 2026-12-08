@@ -1,0 +1,19 @@
+name: 💬 Feedback or question
+description: Thoughts, questions, or something you love about Fovea.
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for writing! Issues are public, so please don't include personal details."
+  - type: dropdown
+    id: use
+    attributes:
+      label: How do you use Fovea? (optional)
+      multiple: true
+      options: ["Reading along", "Learning a language", "Accessibility", "Karaoke", "Other"]
+  - type: textarea
+    id: message
+    attributes:
+      label: Your message
+    validations:
+      required: true

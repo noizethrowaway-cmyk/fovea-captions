@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fovea Captions</title>
+<meta name="claude:search" content="Product page for Fovea Captions, a Chrome extension that shows YouTube captions one big word at a time with a highlighted focus letter, plus a karaoke mode for music videos. Visitors see screenshots, how it works, features, privacy facts and an FAQ, and can report bugs, request features or send feedback. Bright coral-to-violet look with bold rounded type, like an app landing page.">
+<meta name="description" content="Fovea Captions shows YouTube captions one big word at a time, with a focus letter that guides your eyes. Plus karaoke mode for music videos.">
+<link rel="icon" type="image/png" href="assets/favicon-32.png">
+<style>
+/* VOICE: playful, confident, kind; an app landing page for a fun accessibility tool
+   IDEA: the page reads like the extension does: big words that land one at a time with a focus letter
+   PICTURE: real captures of the reader on a video, framed like a screen
+   COLOUR and TYPE: the icon's coral, pink and violet, sunny yellow focus accent; Montserrat ExtraBold + system text
+   LAYOUT: hero with live word demo and screenshot, steps, feature grid, karaoke gallery, privacy, FAQ, feedback, footer */
+@font-face{font-family:Mont;src:url(assets/montserrat-latin-800-normal.woff2) format("woff2");font-weight:800;font-display:swap}
+:root{color-scheme:light dark;--bg:light-dark(#fff7f3,#140a24);--ink:light-dark(#1d1030,#f6efff);--soft:light-dark(#5b4a70,#c9b9e2);--card:light-dark(#ffffff,#21133a);--line:light-dark(#f0dfe8,#34224f);--coral:#ff7a59;--pink:#f0388f;--violet:#7b3fe4;--sun:#ffd23f;--grad:linear-gradient(135deg,#ff7a59,#f0388f 50%,#7b3fe4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3,.brand,.btn,.word{font-family:Mont,system-ui,sans-serif;font-weight:800}
+h1{font-size:clamp(36px,6vw,56px);line-height:1.05;margin:0 0 16px;text-wrap:balance}
+h2{font-size:clamp(28px,4vw,40px);line-height:1.1;margin:0 0 12px;text-wrap:balance}
+h3{font-size:19px;margin:0 0 6px}
+p{margin:0 0 12px}
+a{color:inherit}
+.wrap{max-width:1180px;margin:0 auto}
+.band{padding:clamp(40px,6vw,88px) max(5vw,16px)}
+.f{color:var(--sun);text-decoration:underline;text-decoration-thickness:.12em;text-underline-offset:.14em}
+nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:16px;padding:10px max(5vw,16px);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-size:20px;text-decoration:none}
+.brand img{width:34px;height:34px}
+nav .links{display:flex;gap:18px;margin-left:auto;flex-wrap:wrap;font-size:15px}
+nav .links a{text-decoration:none;color:var(--soft)}nav .links a:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:12px 22px;border-radius:999px;text-decoration:none;font-size:16px;border:2px solid transparent;cursor:pointer}
+.btn.main{background:var(--ink);color:var(--bg)}
+.btn.ghost{border-color:currentColor}
+.btn:focus-visible,a:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.hero{background:var(--grad);color:#fff;position:relative;overflow:hidden}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(24px,4vw,56px);align-items:center}
+.hero p.lead{font-size:19px;max-width:34em;opacity:.95}
+.hero .btn.main{background:#fff;color:#1d1030}
+.hero .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
+.hero small{display:block;margin-top:14px;opacity:.85}
+.screen{border-radius:18px;overflow:hidden;box-shadow:0 30px 70px rgba(40,0,60,.45);background:#000;position:relative;aspect-ratio:16/9}
+.screen img{display:block;width:100%;height:100%;object-fit:cover}
+.demo{position:absolute;left:0;right:0;bottom:22%;text-align:center;pointer-events:none}
+.word{font-size:clamp(30px,5.4vw,64px);color:#fff;-webkit-text-stroke:3px #000;paint-order:stroke fill;text-shadow:0 4px 14px rgba(0,0,0,.5);display:inline-block}
+.word .f{color:#ff665d;text-decoration-color:#ff665d}
+.word.pop{animation:pop .14s ease-out}
+@keyframes pop{from{transform:scale(.9)}to{transform:scale(1)}}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;counter-reset:s;margin-top:28px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px}
+.step b{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--grad);color:#fff;font-family:Mont;margin-bottom:12px}
+.feat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:28px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px}
+.card p{color:var(--soft);margin:0}
+.dot{width:14px;height:14px;border-radius:50%;display:inline-block;margin-right:8px;vertical-align:middle}
+.kara{background:#140a24;color:#fff}
+.kara p{color:#d8c9f0}
+.gallery{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:8px 2px 18px;margin-top:24px}
+.gallery figure{flex:0 0 min(78%,520px);margin:0;scroll-snap-align:start}
+.gallery img{width:100%;border-radius:14px;display:block;aspect-ratio:16/9;object-fit:cover}
+.gallery figcaption{margin-top:8px;font-size:15px;color:#d8c9f0}
+.gnav{display:flex;gap:10px}
+.gnav button{width:44px;height:44px;border-radius:50%;border:2px solid #fff;background:transparent;color:#fff;font-size:18px;cursor:pointer}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:start}
+.facts{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.facts li{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.facts li strong{display:block}
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:10px}
+summary{cursor:pointer;font-weight:700;min-height:28px}
+details p{margin:10px 0 0;color:var(--soft)}
+.fb{background:var(--grad);color:#fff}
+.fbgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:26px}
+.fbcard{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);border-radius:18px;padding:22px;display:flex;flex-direction:column;gap:10px}
+.fbcard p{margin:0;opacity:.95}
+.fbcard .btn{margin-top:auto;background:#fff;color:#1d1030}
+.note{font-size:14px;opacity:.85;margin-top:18px}
+footer{padding:28px max(5vw,16px);font-size:14px;color:var(--soft)}
+footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
+
+.try{background:#140a24;color:#fff}
+.try .lead{color:#d8c9f0;max-width:44em}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:22px;margin-top:24px;align-items:start}
+#movie_player{position:relative;width:100%;aspect-ratio:16/9;background:#000 center/cover no-repeat;border-radius:16px;overflow:hidden;box-shadow:0 30px 70px rgba(0,0,0,.5)}
+#movie_player video{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+#movie_player .ytp-caption-window-container{position:absolute;left:0;right:0;bottom:56px;display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;font:clamp(14px,2vw,22px)/1.35 system-ui,sans-serif}
+#movie_player .ytp-caption-segment{background:rgba(8,8,8,.75);color:#fff;padding:1px 6px}
+#movie_player .ytp-chrome-bottom{position:absolute;left:12px;right:12px;bottom:0;height:48px}
+#movie_player .ytp-chrome-controls{height:48px;line-height:48px}
+#movie_player .ytp-right-controls{float:right;height:100%}
+#movie_player .ytp-button{border:none;background:transparent;padding:0;color:inherit;font:inherit;line-height:inherit;cursor:pointer}
+#movie_player .ytp-chrome-controls .ytp-button{height:100%;width:48px;display:inline-block;padding:0 2px;opacity:.9}
+.panelx{background:#21133a;border:1px solid #34224f;border-radius:16px;padding:16px}
+.panelx h3{font-size:14px;margin:14px 0 8px;color:#c9b9e2;font-family:system-ui,sans-serif;font-weight:700}
+.panelx h3:first-child{margin-top:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:40px;padding:8px 12px;border-radius:999px;border:1.5px solid #4a3470;background:transparent;color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer}
+.chips button[aria-pressed=true]{background:#fff;color:#1d1030;border-color:#fff}
+.chips button:focus-visible,.power:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.sw{width:40px;padding:0!important}
+.power{width:100%;min-height:48px;border-radius:999px;border:0;font:800 16px Mont,system-ui,sans-serif;cursor:pointer;background:#4a3470;color:#fff}
+.power[aria-pressed=true]{background:var(--grad)}
+.row2{display:flex;gap:8px;margin-top:8px}.row2 button{flex:1}
+#demoStatus{font-size:14px;color:#d8c9f0;margin:12px 0 0}
+.fine{font-size:13px;color:#a995c9;margin-top:14px}
+@media(max-width:900px){.stage{grid-template-columns:1fr}}
+@media(max-width:900px){.hero .wrap,.split{grid-template-columns:1fr}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.feat,.fbgrid{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.steps,.feat,.fbgrid{grid-template-columns:1fr}nav .links{display:none}}
+@media(prefers-reduced-motion:reduce){.word.pop{animation:none}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="#top"><img src="assets/icon128.png" alt="">Fovea</a>
+  <div class="links"><a href="#try">Try it</a><a href="#how">How it works</a><a href="#features">Features</a><a href="#karaoke">Karaoke</a><a href="#privacy">Privacy</a><a href="#feedback">Feedback</a></div>
+  <a class="btn main js-store" href="#">Add to Chrome</a>
+</div></nav>
+
+<header class="hero band" id="top"><div class="wrap">
+  <div>
+    <h1>Captions, one w<span class="f">o</span>rd at a time.</h1>
+    <p class="lead">Fovea turns YouTube's own captions into one big, bold word right where your eyes already are. A highlighted focus letter tells your eyes where to land, so you stop chasing subtitle lines across the screen.</p>
+    <p class="lead">And when the music starts, flip on karaoke mode. 🎤</p>
+    <div class="cta"><a class="btn main js-store" href="#">Add to Chrome, it's free</a><a class="btn ghost" href="#try">Try it in your browser</a></div>
+    <small>Free · no account · one permission · nothing tracked</small>
+  </div>
+  <div class="screen" aria-label="Fovea showing one word at a time on a video">
+    <img src="assets/play-hero.jpg" alt="" id="heroShot">
+    <div class="demo" aria-hidden="true"><span class="word" id="demoWord"></span></div>
+  </div>
+</div></header>
+
+
+<section class="band try" id="try"><div class="wrap">
+  <h2>Try it right here</h2>
+  <p class="lead">This is the real Fovea reader, the same code as the extension, running on a pretend video player. Pick a clip, switch styles, and hover the reader for its own controls and full settings.</p>
+  <div class="stage">
+    <div>
+      <div id="movie_player" aria-label="Demo video player">
+        <video src="demo/video/clock.webm" muted playsinline loop preload="auto"></video>
+        <div class="ytp-caption-window-container" aria-live="off"></div>
+        <div class="ytp-chrome-bottom"><div class="ytp-chrome-controls"><div class="ytp-right-controls">
+          <button class="ytp-subtitles-button ytp-button" aria-pressed="true" aria-label="Subtitles/closed captions (c)"><svg height="100%" viewBox="0 0 36 36" width="100%"><path fill="#fff" d="M11 11h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3zm1 5v4h4v-1.4h-2.6v-1.2H16V16zm7 0v4h4v-1.4h-2.6v-1.2H23V16z"/></svg></button>
+        </div></div></div>
+      </div>
+      <p id="demoStatus" role="status">Loading the reader…</p>
+      <ul class="fine" style="margin:14px 0 0;padding-left:18px;line-height:1.7">
+        <li>Hover the reader to see its control bar: play, volume, ♪ karaoke menu and ⚙ settings.</li>
+        <li>Drag the reader anywhere on the video. Arrow keys nudge it, Home resets it.</li>
+        <li>Turn Fovea off to see the same captions the ordinary way.</li>
+        <li>Try <b>Song 🎤</b>: the [Music] cue becomes ♪ ♪ ♪, then the lyrics light up.</li>
+      </ul>
+    </div>
+    <div class="panelx" id="demoUi">
+      <button type="button" class="power" id="demoPower" aria-pressed="false">Fovea is off</button>
+      <div class="row2 chips"><button type="button" id="demoPlay">Pause</button><button type="button" id="demoRestart">Restart clip</button></div>
+      <h3>Clip</h3>
+      <div class="chips"><button type="button" data-g="clip" data-v="story">Chatty vlog</button><button type="button" data-g="clip" data-v="fast">Fast talker</button><button type="button" data-g="clip" data-v="song">Song 🎤</button></div>
+      <h3>Mode</h3>
+      <div class="chips"><button type="button" data-g="mode" data-v="reader">Reader</button><button type="button" data-g="mode" data-v="stage">Stage</button><button type="button" data-g="mode" data-v="singalong">Sing-along</button><button type="button" data-g="mode" data-v="singalong-sides">Words either side</button><button type="button" data-g="mode" data-v="scroll">Lyric scroll</button></div>
+      <h3>Look</h3>
+      <div class="chips"><button type="button" data-g="look" data-v="pop">Bold outline</button><button type="button" data-g="look" data-v="box">Caption box</button><button type="button" data-g="look" data-v="classic">Classic</button></div>
+      <h3>Font</h3>
+      <div class="chips"><button type="button" data-g="font" data-v="montserrat">Montserrat</button><button type="button" data-g="font" data-v="lexend">Lexend</button><button type="button" data-g="font" data-v="atkinson">Atkinson</button><button type="button" data-g="font" data-v="opendyslexic">OpenDyslexic</button></div>
+      <h3>Focus letter colour</h3>
+      <div class="chips"><button type="button" class="sw" data-g="colour" data-v="#ff665d" aria-label="Coral" style="background:#ff665d"></button><button type="button" class="sw" data-g="colour" data-v="#facc15" aria-label="Yellow" style="background:#facc15"></button><button type="button" class="sw" data-g="colour" data-v="#06b6d4" aria-label="Cyan" style="background:#06b6d4"></button><button type="button" class="sw" data-g="colour" data-v="#ec4899" aria-label="Pink" style="background:#ec4899"></button><button type="button" class="sw" data-g="colour" data-v="#22c55e" aria-label="Green" style="background:#22c55e"></button></div>
+      <h3>Neighbour words</h3>
+      <div class="chips"><button type="button" data-g="context" data-v="off">Off</button><button type="button" data-g="context" data-v="past">Previous words</button><button type="button" data-g="context" data-v="minus-one">Fovea −1</button></div>
+      <p class="fine">Silent sample clips with made-up captions. Settings you change here stay in this browser only.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="how"><div class="wrap">
+  <h2>Up and running in four steps</h2>
+  <p style="color:var(--soft)">No setup, no sign-in. If a video has captions, Fovea can read them.</p>
+  <div class="steps">
+    <div class="step"><b>1</b><h3>Install</h3><p>Add Fovea from the Chrome Web Store. It only ever runs on youtube.com.</p></div>
+    <div class="step"><b>2</b><h3>Open a video</h3><p>Any YouTube video, livestream or Short that has captions.</p></div>
+    <div class="step"><b>3</b><h3>Tap the eye</h3><p>Click the eye next to CC in the player, the toolbar icon, or press Alt+Shift+F. Fovea turns captions on for you.</p></div>
+    <div class="step"><b>4</b><h3>Make it yours</h3><p>Hover the reader for play, volume, settings and the ♪ karaoke menu. Drag it anywhere.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="features" style="padding-top:0"><div class="wrap">
+  <h2>Small extension, lots of joy</h2>
+  <div class="feat" id="featGrid"></div>
+</div></section>
+
+<section class="band kara" id="karaoke"><div class="wrap">
+  <div style="display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap">
+    <div><h2>Karaoke m<span class="f">o</span>de</h2>
+    <p>Sing along to any music video that has captions. Choose a style from the ♪ button. [Music] cues show as ♪ ♪ ♪ so you know a break is coming. Fovea never listens to your microphone or the audio; it follows the captions.</p></div>
+    <div class="gnav"><button type="button" id="gPrev" aria-label="Previous picture">←</button><button type="button" id="gNext" aria-label="Next picture">→</button></div>
+  </div>
+  <div class="gallery" id="gallery" tabindex="0" aria-label="Karaoke styles"></div>
+</div></section>
+
+<section class="band" id="privacy"><div class="wrap split">
+  <div>
+    <h2>Private by design</h2>
+    <p style="color:var(--soft)">Fovea works entirely inside your browser. We built it so there is nothing to collect.</p>
+    <p><a href="privacy.html">Read the full privacy policy →</a></p>
+  </div>
+  <ul class="facts">
+    <li><strong>One permission: storage</strong>Only to remember your settings.</li>
+    <li><strong>Only on youtube.com</strong>It doesn't run on any other website.</li>
+    <li><strong>No network requests of its own</strong>No servers, analytics, ads, trackers or accounts. Fonts are bundled.</li>
+    <li><strong>No microphone, no audio</strong>Karaoke works from the captions on screen.</li>
+    <li><strong>Captions stay on your device</strong>Read to show them, never saved or sent anywhere.</li>
+  </ul>
+</div></section>
+
+<section class="band" id="faq" style="padding-top:0"><div class="wrap">
+  <h2>Questions</h2>
+  <div id="faqList"></div>
+</div></section>
+
+<section class="band fb" id="feedback"><div class="wrap">
+  <h2>Help shape Fovea</h2>
+  <p style="max-width:42em">Fovea is young and growing. Every bug report, idea and "this made my day" helps decide what comes next.</p>
+  <div class="fbgrid">
+    <div class="fbcard"><h3>🐞 Report a bug</h3><p>Something look wrong or out of time? Tell us the video, the moment and what you saw. A diagnostics log helps a lot (Settings → Caption diagnostics).</p><a class="btn js-bug" href="#">Report a bug</a></div>
+    <div class="fbcard"><h3>💡 Request a feature</h3><p>Another site, a new karaoke style, a new font? Tell us what you'd love and why. 👍 other people's ideas to vote for them.</p><a class="btn js-idea" href="#">Suggest a feature</a></div>
+    <div class="fbcard"><h3>💬 Say hi or ask a question</h3><p>Questions, thoughts, or "this made my day". It all helps decide what comes next.</p><a class="btn js-chat" href="#">Send feedback</a></div>
+  </div>
+  <p class="note">Feedback lives on GitHub, where everyone can see and add to it. You need a free GitHub account to post. Please don't include personal details. <a class="js-issues" href="#">See what others have reported →</a></p>
+</div></section>
+
+<footer><div class="wrap">
+  <span>Fovea Captions · <a href="privacy.html">Privacy</a> · <a class="js-repo" href="#">GitHub</a> · <a class="js-rel" href="#">Updates</a></span>
+  <span>Not affiliated with or endorsed by YouTube or Google.</span>
+</div></footer>
+
+<script>
+{
+  // ===== Fill these in before publishing (see 04-feedback-plan.md) =====
+  const CONFIG = {
+    storeUrl: "https://github.com/noizethrowaway-cmyk/fovea-captions/releases", // replace with the Chrome Web Store listing URL once approved
+    repoUrl: "https://github.com/noizethrowaway-cmyk/fovea-captions"
+  };
+  // ====================================================================
+  const setHref = (sel, url) => document.querySelectorAll(sel).forEach((a) => { a.href = url; a.target = "_blank"; a.rel = "noopener"; });
+  setHref(".js-store", CONFIG.storeUrl);
+  setHref(".js-repo", CONFIG.repoUrl);
+  setHref(".js-rel", CONFIG.repoUrl + "/releases");
+  setHref(".js-bug", CONFIG.repoUrl + "/issues/new?template=bug_report.yml");
+  setHref(".js-idea", CONFIG.repoUrl + "/issues/new?template=feature_request.yml");
+  setHref(".js-chat", CONFIG.repoUrl + "/issues/new?template=feedback.yml");
+  setHref(".js-issues", CONFIG.repoUrl + "/issues");
+
+  const features = [
+    ["#ff7a59", "One word, one focus letter", "Every word lands in the same spot with a coloured focus letter. Faded neighbour words give context if you want them."],
+    ["#f0388f", "Smart timing", "Automatic timing follows word-by-word captions and spreads out whole-phrase captions at the speaker's pace. Or set a steady 80 to 600 words per minute."],
+    ["#7b3fe4", "Karaoke mode", "Stage with a bouncing ball, Sing-along word, or Lyric scroll. Sing along to any captioned music video."],
+    ["#ffd23f", "Your look", "Bold outline, caption box or classic. Any colour, photo-negative focus effects, words from 26 to 72 px."],
+    ["#22c55e", "Readable for everyone", "Lexend, Atkinson Hyperlegible, Andika and OpenDyslexic built in. Colour-blind-safe themes, reduce motion, keyboard control."],
+    ["#06b6d4", "Videos, live and Shorts", "Works on regular videos, livestreams and Shorts. Drag the reader anywhere on the player."]
+  ];
+  document.getElementById("featGrid").innerHTML = features.map(([c, t, d]) => `<div class="card"><h3><span class="dot" style="background:${c}"></span>${t}</h3><p>${d}</p></div>`).join("");
+
+  const shots = [
+    ["play-stage.jpg", "Stage: the whole line sweeps into colour, with a bouncing ball"],
+    ["play-singalong.jpg", "Sing-along word, with the line above"],
+    ["play-sides.jpg", "Sing-along word, with the words either side"],
+    ["play-scroll.jpg", "Lyric scroll: lines roll up as you sing"],
+    ["play-menu.jpg", "Pick a style from the ♪ button"]
+  ];
+  const g = document.getElementById("gallery");
+  g.innerHTML = shots.map(([f, c]) => `<figure><img src="assets/${f}" alt="${c}" loading="lazy"><figcaption>${c}</figcaption></figure>`).join("");
+  const step = (dir) => { const w = g.querySelector("figure").getBoundingClientRect().width + 16; g.scrollBy({ left: dir * w, behavior: "smooth" }); };
+  document.getElementById("gPrev").addEventListener("click", () => step(-1));
+  document.getElementById("gNext").addEventListener("click", () => step(1));
+  g.addEventListener("keydown", (e) => { if (e.key === "ArrowRight") step(1); if (e.key === "ArrowLeft") step(-1); });
+
+  const faq = [
+    ["Does it work on every video?", "It works on any YouTube video, livestream or Short that has captions, including auto-generated ones. It can't create captions for videos that have none, and it tells you when captions are missing."],
+    ["Is karaoke timing exact?", "It's a good estimate. Captions don't include singing times, so Fovea paces words from when captions change. It can run a little ahead of or behind the singer."],
+    ["Does it listen to my microphone?", "No. Fovea never uses the microphone, camera or the video's audio."],
+    ["How do I turn it off?", "Click the eye button or the toolbar icon again, or press Alt+Shift+F. You can change the shortcut at chrome://extensions/shortcuts."],
+    ["Does it help with dyslexia or ADHD?", "Some people find one word at a time and the readability fonts easier to follow. It isn't a medical treatment, and everyone is different, so try the settings and see what suits you."],
+    ["Will it work on Netflix, Twitch or other sites?", "Not yet. YouTube only for now. If you'd like another site, request it below; requests decide what comes next."],
+    ["How much does it cost?", "Nothing. No ads, no account, no upsell."]
+  ];
+  document.getElementById("faqList").innerHTML = faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("");
+
+  // Hero demo: words land one at a time, the way Fovea shows them.
+  const words = ["captions", "one", "word", "at", "a", "time", "right", "where", "your", "eyes", "are"];
+  const el = document.getElementById("demoWord");
+  const focusIndex = (w) => Math.max(0, Math.min(w.length - 1, Math.floor((w.length - 1) * 0.35)));
+  let i = 0;
+  const show = () => {
+    const w = words[i % words.length]; const k = focusIndex(w);
+    el.textContent = "";
+    el.append(w.slice(0, k));
+    const s = document.createElement("span"); s.className = "f"; s.textContent = w[k]; el.append(s, w.slice(k + 1));
+    el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop");
+    i++;
+  };
+  document.getElementById("heroShot").src = "assets/play-blank.jpg";
+  show();
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reduce) setInterval(show, 420);
+}
+</script>
+<script src="demo/demo-shim.js"></script>
+<script src="demo/fovea/engine.js"></script>
+<script src="demo/fovea/adapters/youtube.js"></script>
+<script src="demo/demo-adapter.js"></script>
+<script src="demo/fovea/content.js"></script>
+<script src="demo/demo.js"></script>
+</body>
+</html>

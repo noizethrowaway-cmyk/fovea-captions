@@ -1,0 +1,54 @@
+name: 🐞 Bug report
+description: Something in Fovea looks wrong, is out of time, or doesn't work.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for helping! Please don't include personal details. Issues are public."
+  - type: input
+    id: version
+    attributes:
+      label: Fovea version
+      description: Shown on the extension's card at chrome://extensions
+      placeholder: "1.7.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen?
+      options: ["Regular video", "Livestream", "Shorts", "Karaoke mode", "Settings", "Other"]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect instead?
+    validations:
+      required: true
+  - type: input
+    id: video
+    attributes:
+      label: Video link and timestamp (optional)
+      placeholder: "https://www.youtube.com/watch?v=...&t=95"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce (optional)
+      placeholder: "1. Open the video  2. Turn Fovea on  3. ..."
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings that might matter (optional)
+      description: Timing mode, caption style, karaoke style, font...
+  - type: textarea
+    id: log
+    attributes:
+      label: Diagnostics log (optional, very helpful)
+      description: "Settings → Caption diagnostics → turn on, reproduce, Download log, then drag the file here. Caption text is left out unless you ticked Include caption text."
+  - type: input
+    id: browser
+    attributes:
+      label: Chrome version and OS (optional)
+      placeholder: "Chrome 143 on Windows 11"
