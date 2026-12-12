@@ -31,7 +31,7 @@
     storage: { sync: area('sync'), local: area('local') },
     runtime: {
       getURL: (file) => base + file,
-      getManifest: () => ({ version: '1.7.0 (web demo)' }),
+      getManifest: () => ({ version: '1.11.0 (web demo)' }),
       onMessage: { addListener() {} }
     }
   };

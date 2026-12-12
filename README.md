@@ -7,14 +7,17 @@
 🌐 **Website and live demo:** https://noizethrowaway-cmyk.github.io/fovea-captions/
 🔒 **Privacy policy:** https://noizethrowaway-cmyk.github.io/fovea-captions/privacy.html
 
-<p align="center"><img src="media/screenshot-reader.png" width="420"> <img src="media/screenshot-karaoke.png" width="420"></p>
+<p align="center"><img src="assets/glance.jpg" alt="Fovea at a glance: every feature on one page" width="860"></p>
 
 ## Features
 
 - 👁️ **One word, one focus letter**, with optional faded neighbour words for context
-- ⏱️ **Smart timing**: follows word-by-word captions, spreads whole-phrase captions at the speaker's pace, or a fixed 80 to 600 words per minute
-- 🎤 **Karaoke mode**: Stage with a bouncing ball, Sing-along word (two layouts) and Lyric scroll, from the ♪ button. [Music] shows as ♪ ♪ ♪
-- 🎨 **Your look**: bold outline, caption box or classic; any colour; photo-negative focus effects; 26 to 72 px words
+- ⏱️ **Smart timing**: reads the caption track YouTube already loaded so each word shows as it's spoken, spreads whole-phrase captions at the speaker's pace, or a fixed 80 to 600 words per minute
+- 📐 **Sized to your video** (new in 1.10): text is 2 to 15% of the video (6% by default), so it grows in full screen and shrinks in a small window; Large print in one click, or Ctrl + scroll
+- ↔️ **Move it, resize it** (new in 1.11): the reader box fits the words, so you can drag it left, right, up or down; set its width in Settings → Look → Reader box size. It always stays inside the video
+- 💬 **Conversation mode**: the focus letter changes colour when a new person speaks (optional)
+- 🎤 **Karaoke mode**: Stage with a bouncing ball, Sing-along word (two layouts) and Lyric scroll, from the ♪ mode button. [Music] shows as ♪ ♪ ♪
+- 🎨 **Your look**: bold outline, caption box or classic; any colour; colour blocks and photo-negative focus effects
 - 📖 **Readable for everyone**: Lexend, Atkinson Hyperlegible, Andika and OpenDyslexic built in, colour-blind-safe themes, reduce motion, keyboard control
 - 📱 Videos, livestreams and Shorts
 
@@ -45,14 +48,15 @@ New versions are listed in [Releases](https://github.com/noizethrowaway-cmyk/fov
 
 ## What's in this repository
 
-This repository hosts the website (GitHub Pages, served from the root of `main`), the privacy policy and the issue forms.
+This repository hosts the website (GitHub Pages, served from the root of `main`), the privacy policy, the issue forms and the extension's source.
 
 | Path | What |
 | --- | --- |
 | `index.html` | Product page with the live demo |
 | `privacy.html`, `PRIVACY.md` | Privacy policy |
-| `demo/` | Live demo: the unchanged Fovea v1.7 reader scripts and fonts, plus a small shim that lets them run on a normal web page |
-| `assets/`, `media/` | Images |
+| `extension/` | The extension's source (load it unpacked from here, or use the zip from Releases) |
+| `demo/` | Live demo: the unchanged Fovea v1.11 reader scripts and fonts, plus a small shim that lets them run on a normal web page |
+| `assets/`, `media/` | Images, including the at-a-glance page (`assets/glance.jpg`) and the two how-it-works slides (`assets/how-1.jpg`, `assets/how-2.jpg`) |
 | `.github/ISSUE_TEMPLATE/` | Bug, feature and feedback forms |
 
 Fonts are under the SIL Open Font License (licence files beside them). Fovea Captions is an independent project, not affiliated with or endorsed by YouTube or Google.

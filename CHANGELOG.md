@@ -1,5 +1,90 @@
 # Changelog
 
+## v1.11.0 — a reader box you can move sideways and resize
+
+From the owner's use: the draggable reader spanned the whole width of the video, so it could only move up and down. Moving the captions to one side, out of the way of what you are watching, was not possible.
+
+### Changed
+
+- **The reader box fits the words.** By default the box is just wide enough for the words (about eight times the text size, room for a word of about ten letters with its focus letter centred). A longer word widens the box instead of shrinking, and the box narrows again two seconds after the long word. With side words on, the box grows around the centre word. Karaoke styles show whole lyric lines, so with Fit the words they keep the full width, as before (a custom width applies to karaoke too; long lines then split to fit).
+- **Drag the captions left and right** as well as up and down. They still start centred, low in the video, and still can't leave the video box. The place is kept as a position relative to the video, so it scales with the player.
+- **The control bar, status line, notices and settings** stay centred on the reader, but slide sideways when the reader is near an edge so they never hang off the video (or, for settings, off the tab). The control bar no longer wraps onto two rows in a narrow box.
+
+### Added
+
+- **Reader box size** in Settings → Look (a closed "Reader box size" section, so it stays out of the way):
+  - **Box width**: Fit the words (default) or Custom width.
+  - **Custom width**: 10–100% of the video's width. Because it is a share of the video, the box grows and shrinks with the player (window, theatre mode, full screen). Words too long for a custom box shrink to fit, as in v1.10.
+  - **Resize the box on the video**: a dashed frame with handles. Drag a side to change the width while the other side stays still; drag a corner to change the width and the text size together, keeping the reading line where it is. The frame stops at the video's edges. A bar under the box shows the width, with **Fit the words** and **Done**. Keyboard: Left/Right arrows make the box narrower or wider (2%, Shift 10%), Up/Down change the text size, Home fits the words, Enter or Escape finishes.
+- The box size is saved with your other settings; **Reset all settings** returns to Fit the words.
+
+### Not changed
+
+Permissions (`storage` only), no network requests of Fovea's own, caption text never stored or uploaded. Settings from v1.10 keep their size and place (the new box setting starts at Fit the words).
+
+## v1.10.0 — text size follows the video
+
+From the owner's use: captions did not scale with the video, and could sit outside it on the page.
+
+### Changed
+
+- **Text size is a percentage of the video**, not pixels. The slider runs from 2% to 15% of the video's height (6% by default), so captions grow in full screen and theatre mode and shrink in a small window. Portrait videos (Shorts) size from their width. The size never goes below 14 px, so tiny players stay readable, and never above 220 px. The label shows both numbers, for example "6% · ≈ 43 px".
+- **Eased resizing.** When the video changes size (entering full screen, theatre mode, resizing the window) the text eases to its new size over a quarter of a second instead of jumping. With Reduce motion on, it changes at once.
+- **The reader stays inside the video.** It can no longer be dragged, or pushed by a resize, outside the video onto the page. A word too long for the reader shrinks to fit instead of spilling out.
+- **No 940 px width cap**, so the reading line uses the width of a full-screen video.
+- **Fresh start for everyone.** Settings from v1.9 or older drop the old pixel size and the saved reader position once, so everyone starts at 6% and in the default place: centred, low in the video, where captions usually sit. Every other setting is kept.
+
+### Added
+
+- **Large print** button (10%) and a **Default** button (6%) beside the size slider.
+- **Ctrl + scroll** over the captions changes the size in 0.5% steps (and stops the page zooming while the pointer is over the captions). A short notice shows the new size.
+
+### Not changed
+
+Permissions (`storage` only), no network requests of Fovea's own, caption text never stored or uploaded.
+
+## v1.9.0 — conversation mode, mode suggestions, one mode button
+
+From the owner's idea: give the focus letter a different colour when a different person is talking.
+
+### What YouTube's captions can tell
+
+Captions mark a new person speaking with ">>" (YouTube's automatic captions add it on some videos; many uploaded captions use it, and uploaded subtitles often use a dash at the start of each line of dialogue). They never say *who* is speaking, so Fovea cannot tell a third person from the first one coming back. Conversation mode therefore alternates between two colours at each change.
+
+### Added
+
+- **Conversation mode** (off by default). At each speaker change the focus letter swaps between your focus colour and a second colour (cyan by default; Settings → Look → Second speaker colour). Works with every timing mode and with the whole caption track (v1.8). Captions without speaker marks stay in one colour. Two marks with no words between them count once, so a caption that rolls forward never swaps the colours back.
+- **Suggestions.** When the captions show speaker changes, a small pop-up offers Conversation mode; when they look like sung lyrics (a ♪ with words beside it), it offers karaoke. **Turn on** or **Not now**; each is offered at most once per video and never when it is already on. Switch them off with Settings → Look → "Suggest Conversation mode or karaoke".
+
+### Changed
+
+- **One mode button.** The ♪ button is now the mode button: Off, **Conversation**, or one of the four karaoke styles. One mode at a time, so if a suggestion guessed wrong you switch from Conversation to karaoke (or back) in the same menu. The icon shows speech bubbles in the second speaker colour while Conversation mode is on, and the ♪ in pink while karaoke is on.
+- **">>" is never shown as a word.** v1.8 showed the mark itself as a focus word; it is now removed whether or not Conversation mode is on.
+
+### Not changed
+
+Permissions (`storage` only), no network requests of Fovea's own, no audio or microphone, caption text never stored or uploaded.
+
+## v1.8.0 — read-ahead lyrics, no display delay
+
+From the owner's test of the track probe (an uploaded lyric track: whole track to 291 s, received at 0 s of playback): Fovea can know every lyric line before it is sung.
+
+### Added
+
+- **Read ahead with the whole caption track.** When captions are on, YouTube's player downloads the whole caption track for the video at once. A small page script (`track-hook.js`, run in the page with Manifest V3 `"world": "MAIN"`) keeps a copy of that response and passes it to Fovea in the tab. Fovea never requests captions itself and nothing leaves the browser. Auto-generated tracks carry YouTube's own time for every word; uploaded tracks time each line, and Fovea spreads the line's words by syllables. Live streams, ads and videos without a track keep the caption-by-caption behaviour. Setting: Settings → Reading → Read ahead (on by default).
+- **Reader on the track.** In Automatic timing, the reader shows each word at its time in the track (no pace learning or catch-up needed). A chosen timing mode (word by word, spread phrases, fixed speed) is kept as chosen.
+- **Show each word early** (Settings → Reading → Read ahead, Off to 1000 ms). Shows each word this much before it is spoken, so you can sing or say it on time. Applies to the reader and to the Sing-along word; the Stage ball stays on the beat. Needs the whole track.
+- **Karaoke from the track.** Every karaoke style draws from the whole track when there is one, so each full line, and the line after it, is shown before it is sung, and the ball follows the video clock (pause, seek and playback speed stay in step).
+- **Stage: next line eases into place.** The next line waits below the ball line; when its time comes it eases up into the main line (420 ms) and the following line fades in below. Off with Reduce motion.
+
+### Changed
+
+- **No display delay.** Both display delays (word by word, spread phrases) default to **0 ms** (was 50 ms). Settings saved by v1.7 that still have the 50 ms default move to 0 once; a delay you chose yourself is kept. "Keep each word on screen at least" stays at 50 ms.
+
+### Not changed
+
+Permissions (`storage` only), no network requests of Fovea's own, no audio or microphone, caption text never stored or uploaded.
+
 ## v1.7.0 — karaoke in plain sight, quicker words, music cues as notes
 
 From the owner's test of v1.6: the music-note invitation never appeared on a real song, "[Music]" captions showed as text, and words should appear sooner and stay a little longer.

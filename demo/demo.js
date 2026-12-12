@@ -1,4 +1,4 @@
-// Fovea live demo: runs the real Fovea v1.7 reader (engine.js, adapters/youtube.js,
+// Fovea live demo: runs the real Fovea v1.11 reader (engine.js, adapters/youtube.js,
 // content.js, copied unchanged from the extension) on a stand-in player.
 // demo-shim.js provides the few Chrome extension APIs the reader uses.
 // This file plays scripted captions and wires up the demo's buttons.
@@ -33,11 +33,11 @@
 
   const CLIPS = {
     story: {
-      label: 'Chatty vlog', bg: 'demo/video/sunset.jpg', timing: 'cadence', karaoke: null,
+      label: 'Chatty vlog', bg: 'demo/video/sunset.jpg', timing: 'cadence', mode: 'reader',
       cues: rolling("Hey, welcome back! Today we're trying something new. Instead of reading a whole line of captions, every word lands right here, in the middle of the screen. See that coloured letter? That's the focus letter. It tells your eyes exactly where to look, so you can relax and just watch the video.", 0.8, 0.36, 7)
     },
     song: {
-      label: 'Sing-along song', bg: 'demo/video/concert.jpg', timing: 'block', karaoke: 'stage',
+      label: 'Sing-along song', bg: 'demo/video/concert.jpg', timing: 'block', mode: 'stage',
       cues: phrases([
         [0.3, '[Music]'], [3.2, '♪ We were young and the night was ours ♪'], [7.2, '♪ Dancing under a million stars ♪'],
         [11.0, '♪ So turn it up and sing along ♪'], [14.8, '♪ Every word is in this song ♪'], [18.6, '[Music]'],
@@ -45,13 +45,18 @@
       ])
     },
     fast: {
-      label: 'Fast talker', bg: 'demo/video/city.jpg', timing: 'block', karaoke: null,
+      label: 'Fast talker', bg: 'demo/video/city.jpg', timing: 'block', mode: 'reader',
       cues: phrases([
         [0.5, 'Okay, quick recap, because we have a lot to cover today.'], [3.6, 'Some captions arrive as a whole sentence at once,'],
         [6.4, 'which is hard to read when people talk this fast.'], [9.4, 'Fovea spreads each phrase out at the speaker’s pace,'],
         [12.6, 'one word at a time, right where you are already looking,'], [15.8, 'so you can actually keep up and still enjoy the video.'],
         [19.2, 'Try the settings to change the size, colour and font.'], [22.6, 'And yes, it works on livestreams and Shorts too.'], [26.0, '']
       ])
+    },
+    // v1.9: captions mark a new speaker with ">>"; Conversation mode swaps the focus colour.
+    talk: {
+      label: 'Interview', bg: 'demo/video/city.jpg', timing: 'cadence', mode: 'conversation',
+      cues: rolling(">> So what made you try reading captions like this? >> Honestly, my eyes kept jumping all over the screen. >> And now? >> Now they just stay in one place. And I can move the words off to the side when I want to watch the whole picture. >> Nice, that is a good trick.", 0.8, 0.36, 7)
     }
   };
 
@@ -99,15 +104,28 @@
     ui.querySelectorAll(`[data-g="${group}"]`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(value))));
   }
   function setMode(mode) {
-    if (mode === 'reader') setControl('#fovea-karaoke-on', false);
-    else { setControl('#fovea-karaoke-style', mode); setControl('#fovea-karaoke-on', true); }
+    if (mode === 'reader' || mode === 'conversation') {
+      setControl('#fovea-karaoke-on', false);
+      setControl('#fovea-conversation-mode', mode === 'conversation');
+    } else {
+      setControl('#fovea-conversation-mode', false);
+      setControl('#fovea-karaoke-style', mode);
+      setControl('#fovea-karaoke-on', true);
+    }
     mark('mode', mode);
+  }
+  // v1.11: the reader box fits the words by default; it can be narrowed or resized on the video.
+  function setBox(value) {
+    if (value === 'resize') { q('.box-resize')?.click(); return; }
+    if (value === 'narrow') setControl('#fovea-box-width', 35);
+    else setControl('#fovea-box-size', 'auto');
+    mark('box', value);
   }
   function loadClip(key) {
     clip = CLIPS[key];
     player.style.backgroundImage = `url("${clip.bg}")`;
     setControl('#fovea-timing', clip.timing);
-    setMode(clip.karaoke || 'reader');
+    setMode(clip.mode || 'reader');
     mark('clip', key);
     shown = null;
     video.currentTime = 0;
@@ -131,6 +149,7 @@
     if (g === 'font') { setControl('#fovea-font-family', v); mark('font', v); }
     if (g === 'colour') { setControl('#fovea-highlight-preset', v); mark('colour', v); }
     if (g === 'context') { setControl('#fovea-context-mode', v); mark('context', v); }
+    if (g === 'box') setBox(v);
   });
   document.getElementById('demoPower').addEventListener('click', () => { eye()?.click(); setTimeout(syncPower, 50); });
   document.getElementById('demoPlay').addEventListener('click', (e) => {
@@ -145,12 +164,14 @@
     if (!eye() || !q('#fovea-timing')) { if (++tries < 200) setTimeout(waitForReader, 50); return; }
     new MutationObserver(syncPower).observe(eye(), { attributes: true, attributeFilter: ['aria-pressed'] });
     if (!readerOn()) eye().click();
-    setControl('#fovea-word-size', window.matchMedia('(max-width: 600px)').matches ? 30 : 46);
+    // v1.10+: text size is a % of the video (2-15%); small screens get a larger share.
+    setControl('#fovea-word-size', window.matchMedia('(max-width: 600px)').matches ? 12 : 9);
     loadClip('story');
     mark('look', q('#fovea-caption-style').value);
     mark('font', q('#fovea-font-family').value);
     mark('colour', q('#fovea-highlight-preset').value);
     mark('context', q('#fovea-context-mode').value);
+    mark('box', q('#fovea-box-size').value === 'auto' ? 'auto' : 'narrow');
     syncPower();
   })();
   requestAnimationFrame(tick);

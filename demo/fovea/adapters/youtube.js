@@ -23,6 +23,8 @@
  *   isReadingPage(location)        -> true only where the reader should appear (v1.2)
  *   pageKind(location)             -> 'watch' | 'live' | 'shorts' | null (v1.3)
  *   isShortsPlayer(player)         -> true for the Shorts player (v1.3)
+ *   videoId(location)              -> the video's id, or '' (v1.8)
+ *   adShowing(player)              -> true while an ad plays in the player (v1.8)
  */
 (function (root) {
   'use strict';
@@ -79,6 +81,18 @@
     findPlayer(doc, kind) {
       if (kind === 'shorts') return doc.querySelector(ACTIVE_SHORTS_PLAYER) || doc.querySelector(SHORTS_PLAYER);
       return doc.querySelector(PLAYER);
+    },
+
+    videoId(location) {
+      if (!location) return '';
+      const kind = youtube.pageKind(location);
+      if (kind === 'watch') return new URLSearchParams(String(location.search || '')).get('v') || '';
+      const match = String(location.pathname || '').match(/^\/(?:shorts|live)\/([^/?#]+)/);
+      return match ? match[1] : '';
+    },
+
+    adShowing(player) {
+      return Boolean(player?.classList?.contains('ad-showing'));
     },
 
     isShortsPlayer(player) {

@@ -35,9 +35,11 @@
     contextOpacity: 60,
     wordOpacity: 100,
     shadowStrength: 78,
-    wordSize: 42,
-    captionBufferMs: 50,               // v1.7: 50 ms (was 150), the owner's choice
-    blockDelayMs: 50,                  // v1.7: 50 ms (was 150)
+    wordSizePct: 6,                    // v1.10: % of the video box (v1.9: wordSize 42 px)
+    boxSize: 'auto',                   // v1.11: reader box: auto (fit the words) | custom
+    boxWidthPct: 40,                   // v1.11: custom reader box width, % of the video's width
+    captionBufferMs: 0,                // v1.8: 0 ms (v1.7 50, v1.6 150), the owner's choice
+    blockDelayMs: 0,                   // v1.8: 0 ms (v1.7 50)
     wordHoldMs: 50,                    // v1.7: each word stays at least this long before the next replaces it
     blockBaselineWpm: 180,
     blockMaxGapSeconds: 4.5,
@@ -61,6 +63,13 @@
     karaokeStyle: 'stage',             // stage | singalong | singalong-sides | scroll
     karaokeColor: 'pink',              // pink | gold | cyan | focus
     karaokeBall: true,
+    // v1.8 read-ahead lyrics: use the full caption track the player downloads.
+    useCaptionTrack: true,
+    readAheadMs: 0,                    // show each word this much before it is spoken (track only)
+    // v1.9 conversation mode: a second focus colour after each speaker change (">>").
+    conversationMode: false,
+    speakerTwoColor: '#36e5ff',
+    suggestModes: true,                // v1.9: offer Conversation mode / karaoke when the captions fit
     reduceMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   };
 
@@ -105,6 +114,10 @@
     lastCueText: '',
     lastCueTokens: [],
     captionStreamWords: [],
+    hints: { videoId: '', conversation: false, karaoke: false, lyricCues: 0, lastLyricText: '' }, // v1.9
+    captionStreamSpeakers: [],         // v1.9: speaker (1 or 2) of each stream word
+    queueSpeakers: [],                 // v1.9: parallel to queue (Fixed WPM)
+    manualHistorySpeakers: [],         // v1.9: parallel to manualHistory
     currentPeripheralContext: null,
     timer: null,
     pendingCadence: [],
@@ -118,7 +131,12 @@
     readerAnchor: null,
     autoAnchorFromCaptions: false,
     drag: null,
+    boxResizing: false,                // v1.11: the resize-box mode is on
+    boxResize: null,                   // v1.11: a resize handle being dragged
+    boxFit: { em: 0, at: 0 },          // v1.11: widest recent word (em), for "Fit the words"
     playerResizeObserver: null,
+    wordSize: 42,                      // v1.10: the pixel size in use now, worked out from wordSizePct
+    sizeApplied: false,
     experimental: {
       timedEnabled: false,
       timedFocus: 'current',
@@ -149,8 +167,13 @@
       blockSeq: 0,
       wordSeq: 0,
       view: null,
-      needsFit: false
+      needsFit: false,
+      belowKey: ''
     },
+    // v1.8 read-ahead lyrics runtime state (never saved).
+    trackRaf: null,
+    trackDisplayedKey: '',
+    trackGapIndex: -1,
     ui: null,
     ...DEFAULTS
   };
@@ -265,6 +288,13 @@
     Object.assign(state, E.sanitizeSettings(E.migrateSettings(stored), DEFAULTS));
     adoptTimingChoice();
     state.savedAnchor = E.sanitizePosition(await storageGet('local', POSITION_KEY));
+    // v1.10: settings from v1.9 or older start again from the default size
+    // and the default place (centred, low in the video, where captions sit).
+    if (E.isPreTextSizeSettings(stored)) {
+      state.savedAnchor = null;
+      storageSet('local', { [POSITION_KEY]: null });
+      savePreferencesSoon();
+    }
   }
 
   function savePreferencesSoon() {
@@ -474,18 +504,31 @@
            automatic timing switch). Positioned above the reader so it never
            moves the reading line. */
         .toast {
-          position:absolute; bottom:calc(100% + 6px); left:50%; transform:translateX(-50%); z-index:2;
-          display:flex; align-items:center; gap:10px; width:max-content; max-width:min(92vw,560px);
+          position:absolute; bottom:calc(100% + 6px); left:50%; transform:translateX(-50%); translate:var(--shift,0px) 0; z-index:2;
+          display:flex; align-items:center; gap:10px; width:max-content; max-width:min(92vw,560px,var(--video-width,100vw));
           padding:5px 5px 5px 14px; border-radius:999px; border:1px solid var(--ui-line);
           background:var(--ui-surface); color:var(--ui-text); font-size:13px; font-weight:600; line-height:18px;
           text-align:left; pointer-events:auto; box-shadow:0 6px 20px rgba(0,0,0,.35);
           -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px);
         }
         .toast[hidden] { display:none; }
+        /* v1.9 suggestion: same chip as the toast, with Turn on / Not now. */
+        .suggest { z-index:3; }
+        .suggest .suggest-on { background:var(--orp-color); border-color:var(--orp-color); color:var(--orp-contrast,#111); }
+        .suggest[data-kind="conversation"] .suggest-on { background:var(--speaker-two-color,#36e5ff); border-color:var(--speaker-two-color,#36e5ff); color:var(--speaker-two-contrast,#111); }
+        .suggest[data-kind="karaoke"] .suggest-on { background:#ff4fb8; border-color:#ff4fb8; color:#fff; }
+        /* v1.9 the mode button (karaoke button) also offers Conversation mode;
+           its icon and colour follow the mode in use. */
+        .karaoke-toggle .icon-conversation { display:none; }
+        .karaoke-toggle[data-mode="conversation"] .icon-music { display:none; }
+        .karaoke-toggle[data-mode="conversation"] .icon-conversation { display:block; }
+        .karaoke-toggle[data-mode="conversation"] { color:var(--speaker-two-color,#36e5ff); background:rgba(54,229,255,.18); }
+        .karaoke-menu-title.sub { margin-top:4px; }
         .toast .text-button { min-height:28px; padding:4px 12px; }
         /* Status: hidden until hover; notices appear as a small glass chip. */
         .status {
-          pointer-events:none; width:fit-content; max-width:100%; min-height:20px; margin:0 auto 6px; padding:2px 10px;
+          pointer-events:none; width:max-content; max-width:min(92vw,560px,var(--video-width,100vw)); min-height:20px; margin:0 0 6px; padding:2px 10px;
+          position:relative; left:50%; translate:calc(-50% + var(--shift,0px)) 0;
           border-radius:999px; color:var(--ui-muted); font-size:11px; line-height:16px; letter-spacing:.01em;
           opacity:0; transition:opacity .16s ease; text-shadow:0 1px 3px rgba(0,0,0,.9);
         }
@@ -499,15 +542,42 @@
         /* Reading line */
         .ghost-window {
           display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(9ch,2.7fr) minmax(0,1fr) minmax(0,1fr);
-          align-items:center; gap:clamp(3px,.8vw,12px); width:100%; min-height:62px; margin:0 auto 6px;
+          align-items:center; gap:clamp(3px,calc(var(--word-size) * .2),24px); width:100%; min-height:max(36px,calc(var(--word-size) * 1.48)); margin:0 auto 6px;
           position:relative; overflow:visible; cursor:grab; touch-action:none; user-select:none; pointer-events:auto;
           border-radius:14px; transition:background-color .16s ease;
         }
         .panel:hover .ghost-window { background:rgba(0,0,0,.08); }
         .ghost-window::after { content:""; position:absolute; top:100%; left:0; width:100%; height:18px; }
         .panel.dragging .ghost-window { cursor:grabbing; }
+        /* v1.11 resize-box mode: a dashed frame with handles on the sides
+           (width) and corners (width and text size), and a bar under it. */
+        .box-frame { display:none; position:absolute; inset:-5px; border:2px dashed rgba(255,255,255,.9); border-radius:16px; pointer-events:none; box-shadow:0 0 0 1px rgba(0,0,0,.55), inset 0 0 0 1px rgba(0,0,0,.55); }
+        .panel.box-resizing .box-frame { display:block; }
+        .panel.box-resizing .ghost-window { background:rgba(0,0,0,.28); }
+        .panel.box-resizing .control-dock, .panel.box-resizing .status { display:none; }
+        .box-handle { position:absolute; width:16px; height:16px; margin:0; padding:0; border:2px solid #111; border-radius:50%; background:#fff; pointer-events:auto; touch-action:none; box-shadow:0 0 0 2px var(--orp-color); }
+        .box-handle[data-edge="w"], .box-handle[data-edge="e"] { top:50%; width:12px; height:34px; margin-top:-17px; border-radius:6px; cursor:ew-resize; }
+        .box-handle[data-edge="w"] { left:-8px; }
+        .box-handle[data-edge="e"] { right:-8px; }
+        .box-handle[data-edge="nw"] { left:-9px; top:-9px; cursor:nwse-resize; }
+        .box-handle[data-edge="ne"] { right:-9px; top:-9px; cursor:nesw-resize; }
+        .box-handle[data-edge="sw"] { left:-9px; bottom:-9px; cursor:nesw-resize; }
+        .box-handle[data-edge="se"] { right:-9px; bottom:-9px; cursor:nwse-resize; }
+        .resize-bar {
+          position:absolute; top:calc(100% + 16px); left:50%; transform:translateX(-50%); translate:var(--shift,0px) 0; z-index:3;
+          display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; width:max-content; max-width:min(92vw,560px,var(--video-width,100vw));
+          padding:6px 6px 6px 14px; border-radius:18px; border:1px solid var(--ui-line);
+          background:var(--ui-surface); color:var(--ui-text); font-size:12px; font-weight:600; line-height:17px;
+          text-align:left; pointer-events:auto; box-shadow:0 6px 20px rgba(0,0,0,.35);
+          -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px);
+        }
+        .resize-bar[hidden] { display:none; }
+        .resize-bar .text-button { min-height:28px; padding:4px 12px; }
+        .resize-bar .resize-done { background:var(--orp-color); border-color:var(--orp-color); color:var(--orp-contrast,#111); }
+        .resize-bar .resize-fit[aria-pressed="true"] { box-shadow:inset 0 0 0 1px var(--orp-color); }
+        .resize-size { color:var(--ui-muted); font-variant-numeric:tabular-nums; }
         .ghost-word {
-          min-width:0; overflow:hidden; color:var(--foreground); font-size:clamp(11px,1.8vw,20px); font-weight:600;
+          min-width:0; overflow:hidden; color:var(--foreground); font-size:max(11px,calc(var(--word-size) * .45)); font-weight:600;
           line-height:1.25; white-space:nowrap; text-overflow:ellipsis; text-shadow:0 2px 5px rgba(0,0,0,.92);
           padding:.12em .1em;
         }
@@ -548,6 +618,8 @@
         .panel[data-context="off"] .ghost-window { grid-template-columns:minmax(0,1fr); }
         .panel[data-context="off"] .ghost-word { display:none; }
         .after { text-align:left; }
+        /* v1.9 conversation mode: the second speaker's words use the second colour. */
+        .panel[data-speaker="2"] .current-word { --orp-color:var(--speaker-two-color,#36e5ff); --orp-contrast:var(--speaker-two-contrast,#111); }
         .orp { color:var(--orp-color); text-align:center; text-decoration:underline; text-decoration-thickness:3px; text-underline-offset:5px; background:transparent; border-radius:0; text-shadow:0 1px 5px rgba(0,0,0,.95); }
 
         /* v1.2 caption styles. "Bold outline" follows short-form video captions
@@ -749,8 +821,9 @@
 
         /* Control dock: one glass pill of icon buttons, shown on hover/focus. */
         .control-dock {
-          position:relative; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:2px;
-          width:fit-content; max-width:100%; margin:4px auto 0; padding:4px;
+          position:relative; left:50%; translate:calc(-50% + var(--shift,0px)) 0;
+          display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:2px;
+          width:max-content; max-width:var(--video-width,100%); margin:4px 0 0; padding:4px;
           border:1px solid var(--ui-line); border-radius:999px; background:var(--ui-surface);
           -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
           box-shadow:0 6px 20px rgba(0,0,0,.35); color:var(--ui-text); font-size:12px;
@@ -799,7 +872,7 @@
         /* Settings sheet: opens above (or below) the reading line, so the
            reader itself never moves when settings open. */
         .settings {
-          position:absolute; left:50%; transform:translateX(-50%); width:min(600px,96vw);
+          position:absolute; left:50%; transform:translateX(-50%); translate:var(--shift,0px) 0; width:min(600px,96vw);
           max-height:min(70vh,600px); overflow:auto; overscroll-behavior:contain; pointer-events:auto;
           display:flex; flex-direction:column; gap:10px; padding:14px 16px 12px;
           border:1px solid var(--ui-line); border-radius:var(--ui-radius); background:var(--ui-surface-strong);
@@ -811,7 +884,7 @@
         .settings[hidden] { display:none; }
         /* v1.3: dragged settings float in the window, independent of the
            reader, so they stay usable while scrolled down to the comments. */
-        .settings[data-placement="floating"] { position:fixed; transform:none; bottom:auto; }
+        .settings[data-placement="floating"] { position:fixed; transform:none; translate:none; bottom:auto; }
         .settings-head { display:flex; align-items:center; justify-content:space-between; gap:12px; cursor:grab; touch-action:none; user-select:none; }
         .settings.dragging .settings-head { cursor:grabbing; }
         .settings-head-actions { display:flex; align-items:center; gap:2px; }
@@ -831,6 +904,8 @@
         .setting input[type="range"] { width:100%; }
         .setting select { width:100%; }
         .setting-row { display:flex; align-items:center; gap:10px; }
+        .size-presets { gap:6px; flex-wrap:wrap; }
+        .size-presets .text-button[aria-pressed="true"] { background:rgba(255,255,255,.22); box-shadow:inset 0 0 0 1px var(--orp-color); }
         .setting-row input[type="range"] { flex:1; min-width:0; }
         input[type="range"] { accent-color:var(--orp-color); cursor:pointer; height:18px; }
         input[type="range"]:disabled { opacity:.4; cursor:not-allowed; }
@@ -852,7 +927,7 @@
         .mode-settings[hidden] { display:none; }
         .mode-settings .wide, .mode-settings .block-intro { grid-column:1/-1; }
         .mode-heading { grid-column:1/-1; margin:0; color:var(--ui-text); font-size:12px; font-weight:700; }
-        .timing-help { margin:6px 0 0; color:var(--ui-muted); font-size:11px; line-height:1.45; }
+        .timing-help, .size-help { margin:6px 0 0; color:var(--ui-muted); font-size:11px; line-height:1.45; }
         details.fine-tune > summary { cursor:pointer; color:var(--ui-muted); font-size:12px; font-weight:600; }
         details.fine-tune[open] > summary { margin-bottom:8px; }
         .fine-tune-body { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 14px; }
@@ -878,8 +953,6 @@
         @media (max-width:650px) {
           .panel { width:98vw; padding:0 3px; }
           .ghost-window { grid-template-columns:minmax(0,.8fr) minmax(0,1fr) minmax(7ch,2.5fr) minmax(0,1fr) minmax(0,.8fr); gap:3px; }
-          .current-word { font-size:min(var(--word-size),34px); }
-          .ghost-word { font-size:clamp(9px,2.2vw,14px); }
           .group, .experiment-settings, .mode-settings, .fine-tune-body { grid-template-columns:minmax(0,1fr); }
           .volume-control input[type="range"] { width:56px; }
         }
@@ -894,6 +967,7 @@
       <button class="toggle" type="button" aria-pressed="false">Fovea OFF</button>
       <section class="panel reduce-motion" aria-label="Fovea caption reader" data-theme="warm" data-style="pop" hidden>
         <div class="toast" role="status" aria-live="polite" hidden><span class="toast-text"></span><button class="text-button toast-undo" type="button">Undo</button></div>
+        <div class="toast suggest" role="status" aria-live="polite" hidden><span class="suggest-text"></span><button class="text-button suggest-on" type="button">Turn on</button><button class="text-button suggest-later" type="button">Not now</button></div>
         <div class="status">Turn on YouTube captions (CC) to begin.</div>
         <div class="ghost-window" tabindex="0" role="group" aria-label="Reading display. Drag to move the reader. Use arrow keys to reposition, Shift plus arrow for larger moves, or Home to reset. Hover or focus to reveal controls.">
           <span class="ghost-word far left" data-slot="0"></span>
@@ -908,6 +982,11 @@
           </div>
           <span class="ghost-word near right" data-slot="3"></span>
           <span class="ghost-word far right" data-slot="4"></span>
+          <div class="box-frame" aria-hidden="true">
+            <span class="box-handle" data-edge="w"></span><span class="box-handle" data-edge="e"></span>
+            <span class="box-handle" data-edge="nw"></span><span class="box-handle" data-edge="ne"></span>
+            <span class="box-handle" data-edge="sw"></span><span class="box-handle" data-edge="se"></span>
+          </div>
         </div>
         <div class="experiment-preview" hidden aria-label="Optional native timed-cue diagnostic">
           <div class="experiment-lane" data-experiment-lane="timed" hidden>
@@ -945,18 +1024,27 @@
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6.2h9.2a2.6 2.6 0 0 1 5 0H21v1.6h-3.8a2.6 2.6 0 0 1-5 0H3zm11.7-.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8zM3 16.2h3.8a2.6 2.6 0 0 1 5 0H21v1.6h-9.2a2.6 2.6 0 0 1-5 0H3zm6.3-.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8z"/></svg>
           </button>
           <span class="karaoke-menu-wrap">
-            <button class="icon-button karaoke-toggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Karaoke: off" title="Karaoke" data-on="false">
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 3.5 20 1.6v13.2a3.1 3.1 0 1 1-1.7-2.75V6.2l-7.6 1.35v9.25A3.1 3.1 0 1 1 9 14.05z"/></svg>
+            <button class="icon-button karaoke-toggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Mode: normal reader" title="Mode: karaoke or conversation" data-on="false" data-mode="off">
+              <svg class="icon-music" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 3.5 20 1.6v13.2a3.1 3.1 0 1 1-1.7-2.75V6.2l-7.6 1.35v9.25A3.1 3.1 0 1 1 9 14.05z"/></svg>
+              <svg class="icon-conversation" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-4 3.2V14H3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm15 4h3a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v3.2L16 18h-5a2 2 0 0 1-2-2v-.4h5.6A3.4 3.4 0 0 0 18 12.2z"/></svg>
             </button>
-            <div class="karaoke-menu" role="menu" aria-label="Karaoke" hidden>
-              <div class="karaoke-menu-title" aria-hidden="true">Karaoke</div>
+            <div class="karaoke-menu" role="menu" aria-label="Mode" hidden>
+              <div class="karaoke-menu-title" aria-hidden="true">Mode</div>
               <button type="button" role="menuitemradio" aria-checked="true" data-karaoke-choice="off" tabindex="-1">Off (normal reader)</button>
+              <button type="button" role="menuitemradio" aria-checked="false" data-karaoke-choice="conversation" tabindex="-1">Conversation: a colour per speaker</button>
+              <div class="karaoke-menu-title sub" aria-hidden="true">Karaoke</div>
               <button type="button" role="menuitemradio" aria-checked="false" data-karaoke-choice="stage" tabindex="-1">Stage: line and bouncing ball</button>
               <button type="button" role="menuitemradio" aria-checked="false" data-karaoke-choice="singalong" tabindex="-1">Sing-along word, line above</button>
               <button type="button" role="menuitemradio" aria-checked="false" data-karaoke-choice="singalong-sides" tabindex="-1">Sing-along word, words either side</button>
               <button type="button" role="menuitemradio" aria-checked="false" data-karaoke-choice="scroll" tabindex="-1">Lyric scroll</button>
             </div>
           </span>
+        </div>
+        <div class="resize-bar" role="group" aria-label="Resize the reader box" hidden>
+          <span class="resize-text">Drag the sides to resize. Corners also change the text size.</span>
+          <span class="resize-size" aria-live="polite"></span>
+          <button class="text-button resize-fit" type="button" aria-pressed="false" title="Keep the box just wide enough for the words (default)">Fit the words</button>
+          <button class="text-button resize-done" type="button">Done</button>
         </div>
         <div class="settings" hidden role="region" aria-label="Fovea settings" data-placement="above">
           <div class="settings-head">
@@ -996,9 +1084,29 @@
               </select>
             </label>
             <label class="setting" for="fovea-word-size">
-              <span>Word size</span>
-              <span class="setting-row"><input id="fovea-word-size" type="range" min="26" max="72" step="2" value="42"><span class="value word-size-value">42 px</span></span>
+              <span>Text size (% of video)</span>
+              <span class="setting-row"><input id="fovea-word-size" type="range" min="2" max="15" step="0.5" value="6" aria-describedby="fovea-word-size-help"><span class="value word-size-value">6%</span></span>
+              <span class="setting-row size-presets"><button class="text-button size-default" type="button">Default (6%)</button><button class="text-button size-large" type="button" aria-pressed="false">Large print (10%)</button></span>
+              <span class="size-help" id="fovea-word-size-help">Grows and shrinks with the video, in a window, theatre mode or full screen. Or hold Ctrl and scroll over the captions.</span>
             </label>
+            <details class="fine-tune wide box-settings">
+              <summary>Reader box size</summary>
+              <div class="fine-tune-body">
+                <label class="setting" for="fovea-box-size">
+                  <span>Box width</span>
+                  <select id="fovea-box-size">
+                    <option value="auto" selected>Fit the words (default)</option>
+                    <option value="custom">Custom width</option>
+                  </select>
+                </label>
+                <label class="setting" for="fovea-box-width">
+                  <span>Custom width (% of video)</span>
+                  <span class="setting-row"><input id="fovea-box-width" type="range" min="10" max="100" step="1" value="40"><span class="value box-width-value">40%</span></span>
+                </label>
+                <span class="setting-row wide"><button class="text-button box-resize" type="button">Resize the box on the video</button></span>
+                <p class="font-help">Fit the words keeps the box just wide enough for the words, and wider for a long word, so you can drag the captions left or right as well as up and down (karaoke keeps the full width for its lyric lines). A custom width is a share of the video's width, so it grows and shrinks with the player. The box always stays inside the video.</p>
+              </div>
+            </details>
             <label class="setting" for="fovea-shadow-strength">
               <span>Outline and shadow</span>
               <span class="setting-row"><input id="fovea-shadow-strength" type="range" min="0" max="100" step="5" value="78"><span class="value shadow-strength-value">78%</span></span>
@@ -1056,6 +1164,13 @@
               <span>Custom colour</span>
               <input id="fovea-highlight-color" type="color" value="#ff665d" aria-label="Choose custom focus letter colour">
             </label>
+            <label class="check-setting wide" for="fovea-conversation-mode"><input id="fovea-conversation-mode" type="checkbox"> Conversation mode: change the focus colour when a new person speaks</label>
+            <label class="setting" for="fovea-speaker-two-color">
+              <span>Second speaker colour</span>
+              <input id="fovea-speaker-two-color" type="color" value="#36e5ff" aria-label="Choose the focus letter colour for the second speaker">
+            </label>
+            <label class="check-setting wide" for="fovea-suggest-modes"><input id="fovea-suggest-modes" type="checkbox" checked> Suggest Conversation mode or karaoke when the captions look like a conversation or a song</label>
+            <p class="font-help">Conversation mode follows the ">>" mark that captions use when the speaker changes (and dialogue dashes in uploaded subtitles). YouTube does not say who is speaking, so the colour swaps between your focus colour and the second colour at each change. Captions without these marks stay in one colour.</p>
             <label class="setting" for="fovea-word-opacity">
               <span>Main word opacity</span>
               <span class="setting-row"><input id="fovea-word-opacity" type="range" min="50" max="100" step="5" value="100"><span class="value word-opacity-value">100%</span></span>
@@ -1085,7 +1200,7 @@
               <h4 class="mode-heading cadence-heading">Word-by-word captions</h4>
               <label class="setting" for="fovea-buffer">
                 <span>Delay after each caption update</span>
-                <span class="setting-row"><input id="fovea-buffer" type="range" min="0" max="600" step="25" value="50"><span class="value buffer-value">50 ms</span></span>
+                <span class="setting-row"><input id="fovea-buffer" type="range" min="0" max="600" step="25" value="0"><span class="value buffer-value">0 ms</span></span>
               </label>
             </div>
             <div class="mode-settings block-settings wide">
@@ -1100,7 +1215,7 @@
                 <summary>Fine-tune</summary>
                 <div class="fine-tune-body">
                   <label class="setting" for="fovea-block-adaptation"><span>How quickly it learns</span><span class="setting-row"><input id="fovea-block-adaptation" type="range" min="0" max="50" step="5" value="20"><span class="value block-adaptation-value">20%</span></span></label>
-                  <label class="setting" for="fovea-block-delay"><span>Display delay</span><span class="setting-row"><input id="fovea-block-delay" type="range" min="0" max="600" step="25" value="50"><span class="value block-delay-value">50 ms</span></span></label>
+                  <label class="setting" for="fovea-block-delay"><span>Display delay</span><span class="setting-row"><input id="fovea-block-delay" type="range" min="0" max="600" step="25" value="0"><span class="value block-delay-value">0 ms</span></span></label>
                   <label class="check-setting wide" for="fovea-block-fit"><input id="fovea-block-fit" type="checkbox" checked> Speed up long phrases so they finish before the next caption</label>
                   <label class="setting" for="fovea-block-max-gap"><span>Ignore caption gaps longer than</span><span class="setting-row"><input id="fovea-block-max-gap" type="range" min="2" max="10" step="0.5" value="4.5"><span class="value block-max-gap-value">4.5 seconds</span></span></label>
                 </div>
@@ -1112,6 +1227,15 @@
                 <span>Reading speed</span>
                 <span class="setting-row"><input id="fovea-speed" type="range" min="80" max="600" step="10" value="300"><span class="value speed-value">300 WPM</span></span>
               </label>
+            </div>
+            <div class="track-settings wide">
+              <h4 class="mode-heading">Read ahead</h4>
+              <label class="check-setting wide" for="fovea-use-track"><input id="fovea-use-track" type="checkbox" checked> Use the whole caption track when YouTube provides one, so words and lyric lines are known before they are spoken (not on live streams)</label>
+              <label class="setting" for="fovea-read-ahead">
+                <span>Show each word early</span>
+                <span class="setting-row"><input id="fovea-read-ahead" type="range" min="0" max="1000" step="50" value="0"><span class="value read-ahead-value">Off</span></span>
+              </label>
+              <p class="timing-help">With the whole track, Automatic timing uses YouTube's own word times. Showing words early helps you sing or say the next word on time; it applies to the reader and the Sing-along word.</p>
             </div>
             <label class="setting" for="fovea-context-mode">
               <span>Side words (peripheral context)</span>
@@ -1259,6 +1383,8 @@
       theme: shadow.querySelector('#fovea-theme'),
       highlightPreset: shadow.querySelector('#fovea-highlight-preset'),
       highlightColor: shadow.querySelector('#fovea-highlight-color'),
+      conversationMode: shadow.querySelector('#fovea-conversation-mode'),
+      speakerTwoColor: shadow.querySelector('#fovea-speaker-two-color'),
       highlightStyle: shadow.querySelector('#fovea-highlight-style'),
       fontFamily: shadow.querySelector('#fovea-font-family'),
       captionStyle: shadow.querySelector('#fovea-caption-style'),
@@ -1274,7 +1400,12 @@
       paceValue: shadow.querySelector('.pace-value'),
       paceAuto: shadow.querySelector('.pace-auto'),
       pauseStyle: shadow.querySelector('#fovea-pause-style'),
-      toast: shadow.querySelector('.toast'),
+      toast: shadow.querySelector('.toast:not(.suggest)'),
+      suggest: shadow.querySelector('.suggest'),
+      suggestText: shadow.querySelector('.suggest-text'),
+      suggestOn: shadow.querySelector('.suggest-on'),
+      suggestLater: shadow.querySelector('.suggest-later'),
+      suggestModes: shadow.querySelector('#fovea-suggest-modes'),
       toastText: shadow.querySelector('.toast-text'),
       toastUndo: shadow.querySelector('.toast-undo'),
       karaoke: shadow.querySelector('.karaoke'),
@@ -1286,6 +1417,9 @@
       karaokeMenuWrap: shadow.querySelector('.karaoke-menu-wrap'),
       karaokeChoices: Array.from(shadow.querySelectorAll('[data-karaoke-choice]')),
       wordHold: shadow.querySelector('#fovea-word-hold'),
+      useTrack: shadow.querySelector('#fovea-use-track'),
+      readAhead: shadow.querySelector('#fovea-read-ahead'),
+      readAheadValue: shadow.querySelector('.read-ahead-value'),
       wordHoldValue: shadow.querySelector('.word-hold-value'),
       karaokeGroup: shadow.querySelector('.karaoke-group'),
       karaokeOn: shadow.querySelector('#fovea-karaoke-on'),
@@ -1300,6 +1434,18 @@
       announceWords: shadow.querySelector('#fovea-announce-words'),
       autoCaptions: shadow.querySelector('#fovea-auto-captions'),
       resetSettings: shadow.querySelector('.settings-reset'),
+      sizeDefault: shadow.querySelector('.size-default'),
+      sizeLarge: shadow.querySelector('.size-large'),
+      boxSize: shadow.querySelector('#fovea-box-size'),
+      boxWidth: shadow.querySelector('#fovea-box-width'),
+      boxWidthValue: shadow.querySelector('.box-width-value'),
+      boxResize: shadow.querySelector('.box-resize'),
+      boxHandles: Array.from(shadow.querySelectorAll('.box-handle')),
+      resizeBar: shadow.querySelector('.resize-bar'),
+      resizeSize: shadow.querySelector('.resize-size'),
+      resizeFit: shadow.querySelector('.resize-fit'),
+      resizeDone: shadow.querySelector('.resize-done'),
+      controlDock: shadow.querySelector('.control-dock'),
       expPreview: shadow.querySelector('.experiment-preview'),
       expTimedLane: shadow.querySelector('[data-experiment-lane="timed"]'),
       expTimedWords: shadow.querySelector('[data-experiment-lane="timed"] .experiment-words'),
@@ -1328,6 +1474,28 @@
     state.ui.toggle.addEventListener('click', toggleReader);
     state.ui.positionReset.addEventListener('click', resetReaderPosition);
     state.ui.ghostWindow.addEventListener('pointerdown', beginPanelDrag);
+    // v1.10: hold Ctrl and scroll over the captions to resize them.
+    state.ui.panel.addEventListener('wheel', resizeWithWheel, { passive:false });
+    state.ui.sizeDefault.addEventListener('click', () => setWordSizePct(DEFAULTS.wordSizePct));
+    state.ui.sizeLarge.addEventListener('click', () => setWordSizePct(LARGE_PRINT_PCT));
+    // v1.11: reader box size (Settings > Look > Reader box size).
+    state.ui.boxSize.addEventListener('change', (event) => setBoxSize(event.currentTarget.value === 'custom' ? 'custom' : 'auto'));
+    state.ui.boxWidth.addEventListener('input', (event) => setBoxWidthPct(Number(event.currentTarget.value)));
+    state.ui.boxResize.addEventListener('click', () => {
+      setSettingsOpen(false);
+      enterBoxResize();
+    });
+    state.ui.resizeFit.addEventListener('click', () => setBoxSize('auto'));
+    state.ui.resizeDone.addEventListener('click', () => exitBoxResize(true));
+    state.ui.resizeBar.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); exitBoxResize(true); }
+    });
+    for (const handle of state.ui.boxHandles) {
+      handle.addEventListener('pointerdown', beginBoxResize);
+      handle.addEventListener('pointermove', moveBoxResize);
+      handle.addEventListener('pointerup', endBoxResize);
+      handle.addEventListener('pointercancel', endBoxResize);
+    }
     state.ui.ghostWindow.addEventListener('pointermove', movePanelDrag);
     state.ui.ghostWindow.addEventListener('pointerup', endPanelDrag);
     state.ui.ghostWindow.addEventListener('pointercancel', endPanelDrag);
@@ -1390,6 +1558,18 @@
       state.wordHoldMs = Number(event.currentTarget.value);
       state.ui.wordHoldValue.textContent = `${state.wordHoldMs} ms`;
     });
+    state.ui.useTrack.addEventListener('change', (event) => {
+      state.useCaptionTrack = event.currentTarget.checked;
+      diag('setting', { useCaptionTrack: state.useCaptionTrack });
+      savePreferencesSoon();
+      onTrackChanged();
+    });
+    state.ui.readAhead.addEventListener('input', (event) => {
+      state.readAheadMs = Number(event.currentTarget.value);
+      state.ui.readAheadValue.textContent = readAheadLabel();
+      state.trackDisplayedKey = '';
+      savePreferencesSoon();
+    });
     state.ui.karaokeOn.addEventListener('change', (event) => setKaraoke(event.currentTarget.checked));
     state.ui.karaokeStyle.addEventListener('change', (event) => {
       const value = event.currentTarget.value;
@@ -1441,7 +1621,8 @@
       if (state.contextMode === 'minus-one' && state.timingMode === 'cadence' && !state.captionStreamWords.length) {
         // Seed from the current visible cue so the next update can select the
         // previous word without replaying existing caption text.
-        state.captionStreamWords = state.lastCueTokens.slice(-80);
+        state.captionStreamWords = E.createSpeakerTracker().assign(state.lastCueTokens).words.slice(-80);
+        state.captionStreamSpeakers = state.captionStreamWords.map(() => state.currentSpeaker || 1);
       }
       // Re-select the focus from the same word source with the new rule (one
       // shared selector for every timing mode).
@@ -1483,9 +1664,7 @@
       state.ui.shadowStrengthValue.textContent = `${state.shadowStrength}%`;
     });
     state.ui.wordSize.addEventListener('input', (event) => {
-      state.wordSize = Number(event.currentTarget.value);
-      state.ui.panel.style.setProperty('--word-size', `${state.wordSize}px`);
-      state.ui.wordSizeValue.textContent = `${state.wordSize} px`;
+      setWordSizePct(Number(event.currentTarget.value), false);
     });
     state.ui.theme.addEventListener('change', (event) => {
       state.theme = THEME_HIGHLIGHTS[event.currentTarget.value] ? event.currentTarget.value : 'warm';
@@ -1502,6 +1681,18 @@
     state.ui.highlightColor.addEventListener('input', (event) => {
       setHighlightColor(event.currentTarget.value);
       syncHighlightPresetSelect();
+    });
+    state.ui.conversationMode.addEventListener('change', (event) => setConversationMode(event.currentTarget.checked));
+    state.ui.suggestModes.addEventListener('change', (event) => {
+      state.suggestModes = event.currentTarget.checked;
+      if (!state.suggestModes) hideSuggestion();
+      savePreferencesSoon();
+    });
+    state.ui.suggestOn.addEventListener('click', acceptSuggestion);
+    state.ui.suggestLater.addEventListener('click', () => hideSuggestion());
+    state.ui.speakerTwoColor.addEventListener('input', (event) => {
+      setSpeakerTwoColor(event.currentTarget.value);
+      savePreferencesSoon();
     });
     state.ui.highlightStyle.addEventListener('change', (event) => {
       const supportedStyles = ['underline', 'inverted', ...NEGATIVE_STYLES];
@@ -1611,8 +1802,8 @@
     state.ui.speedValue.textContent = `${state.wordsPerMinute} WPM`;
     // v1.1: these two controls were never synced from state in v1.0 (harmless
     // until settings were saved).
-    state.ui.wordSize.value = String(state.wordSize);
-    state.ui.wordSizeValue.textContent = `${state.wordSize} px`;
+    state.ui.wordSize.value = String(state.wordSizePct);
+    syncBoxControls();
     state.ui.blockLearn.checked = state.blockLearn;
     state.ui.blockFitLong.checked = state.blockFitLong;
     state.ui.pauseStyle.value = state.pauseMarkerStyle;
@@ -1641,13 +1832,15 @@
     state.ui.panel.style.setProperty('--ghost-opacity', String(state.contextOpacity / 100));
     state.ui.panel.style.setProperty('--orp-color', state.highlightColor);
     updateHighlightContrast();
+    setSpeakerTwoColor(state.speakerTwoColor);
+    syncConversationUi();
     state.ui.wordOpacity.value = String(state.wordOpacity);
     state.ui.wordOpacityValue.textContent = `${state.wordOpacity}%`;
     state.ui.shadowStrength.value = String(state.shadowStrength);
     state.ui.shadowStrengthValue.textContent = `${state.shadowStrength}%`;
     state.ui.panel.style.setProperty('--word-opacity', String(state.wordOpacity / 100));
     state.ui.panel.style.setProperty('--shadow-strength', String(state.shadowStrength / 100));
-    state.ui.panel.style.setProperty('--word-size', `${state.wordSize}px`);
+    applyWordSize(true);
     updatePlayerControls();
     state.ui.panel.dataset.theme = state.theme;
     state.ui.panel.classList.toggle('reduce-motion', state.reduceMotion);
@@ -1669,6 +1862,9 @@
     refreshExperimentalVisibility();
     state.ui.wordHold.value = String(state.wordHoldMs);
     state.ui.wordHoldValue.textContent = `${state.wordHoldMs} ms`;
+    state.ui.useTrack.checked = state.useCaptionTrack;
+    state.ui.readAhead.value = String(state.readAheadMs);
+    state.ui.readAheadValue.textContent = readAheadLabel();
     syncKaraokeUi();
     addNativeCaptionStyle();
   }
@@ -1681,6 +1877,117 @@
       state.ui.highlightColor.value = state.highlightColor;
       updateHighlightContrast();
     }
+  }
+
+  // v1.9 conversation mode ---------------------------------------------------
+  const speakerTracker = E.createSpeakerTracker();
+
+  function setSpeakerTwoColor(value) {
+    if (!/^#[0-9a-f]{6}$/i.test(String(value))) return;
+    state.speakerTwoColor = String(value).toLowerCase();
+    if (!state.ui) return;
+    state.ui.panel.style.setProperty('--speaker-two-color', state.speakerTwoColor);
+    state.ui.panel.style.setProperty('--speaker-two-contrast', E.readableForeground(state.speakerTwoColor));
+    state.ui.speakerTwoColor.value = state.speakerTwoColor;
+  }
+
+  function setConversationMode(on) {
+    state.conversationMode = Boolean(on);
+    // v1.9: the mode button picks one mode; karaoke hides the reader's word.
+    if (state.conversationMode && state.karaokeOn) setKaraoke(false);
+    diag('setting', { conversationMode: state.conversationMode });
+    if (state.conversationMode) hideSuggestion('conversation');
+    syncConversationUi();
+    savePreferencesSoon();
+  }
+
+  function syncConversationUi() {
+    if (!state.ui) return;
+    state.ui.conversationMode.checked = state.conversationMode;
+    state.ui.suggestModes.checked = state.suggestModes;
+    syncKaraokeUi();
+    state.ui.speakerTwoColor.disabled = !state.conversationMode;
+    if (!state.conversationMode) delete state.ui.panel.dataset.speaker;
+    else if (state.currentSpeaker === 2) state.ui.panel.dataset.speaker = '2';
+  }
+
+  /** Colour the focus word for its speaker (1: focus colour, 2: second colour). */
+  function applySpeaker(speaker) {
+    state.currentSpeaker = speaker === 2 ? 2 : 1;
+    if (!state.ui) return;
+    if (state.conversationMode && state.currentSpeaker === 2) state.ui.panel.dataset.speaker = '2';
+    else delete state.ui.panel.dataset.speaker;
+  }
+
+  // v1.9 suggestions: offer Conversation mode when captions mark speaker
+  // changes, and karaoke when they look like sung lyrics. Each is offered at
+  // most once per video, and never when it is already on.
+  const SUGGEST_SPEAKER_CHANGES = 2;
+  const SUGGEST_LYRIC_LINES = 2;
+
+  function hintsForThisVideo() {
+    const id = currentVideoId() || location.pathname;
+    if (state.hints.videoId !== id) state.hints = { videoId: id, conversation: false, karaoke: false, lyricCues: 0, lastLyricText: '' };
+    return state.hints;
+  }
+
+  function considerSuggestions({ speakerChanges = 0, lyricLines = 0 } = {}) {
+    if (!state.ui || !state.enabled || !state.suggestModes) return;
+    if (!state.ui.suggest.hidden) return;
+    const hints = hintsForThisVideo();
+    if (!hints.karaoke && !state.karaokeOn && lyricLines >= SUGGEST_LYRIC_LINES) {
+      hints.karaoke = true;
+      showSuggestion('karaoke', 'This looks like a song. Turn on karaoke?');
+    } else if (!hints.conversation && !state.conversationMode && speakerChanges >= SUGGEST_SPEAKER_CHANGES) {
+      hints.conversation = true;
+      showSuggestion('conversation', 'Different people are talking. Colour each speaker?');
+    }
+  }
+
+  function showSuggestion(kind, message) {
+    if (!state.ui) return;
+    hideToast();
+    state.ui.suggest.dataset.kind = kind;
+    state.ui.suggestText.textContent = message;
+    state.ui.suggest.hidden = false;
+    keepSatellitesInVideo();
+    diag('suggest', { kind });
+    if (state.suggestTimer) clearTimeout(state.suggestTimer);
+    state.suggestTimer = window.setTimeout(() => hideSuggestion(), 12000);
+  }
+
+  function hideSuggestion(kind) {
+    if (!state.ui || (kind && state.ui.suggest.dataset.kind !== kind)) return;
+    if (state.suggestTimer) clearTimeout(state.suggestTimer);
+    state.suggestTimer = null;
+    state.ui.suggest.hidden = true;
+  }
+
+  function acceptSuggestion() {
+    const kind = state.ui?.suggest.dataset.kind;
+    hideSuggestion();
+    if (kind === 'conversation') setConversationMode(true);
+    else if (kind === 'karaoke') setKaraoke(true);
+  }
+
+  /** Lyric lines seen in live captions this video (distinct caption texts). */
+  function noteLiveLyrics(rawText) {
+    const hints = hintsForThisVideo();
+    if (!E.isLyricLine(rawText) || rawText === hints.lastLyricText) return hints.lyricCues;
+    // A rolling caption repeats its first line; count a cue only when its
+    // lyric part changed.
+    hints.lastLyricText = rawText;
+    hints.lyricCues += 1;
+    return hints.lyricCues;
+  }
+
+  /** Forget speaker changes (new video, seek, reader restart). */
+  function resetSpeakers() {
+    speakerTracker.reset();
+    state.captionStreamSpeakers = [];
+    state.queueSpeakers = [];
+    state.manualHistorySpeakers = [];
+    applySpeaker(1);
   }
 
   // v1.3: four photo-negative effects. All are drawn by one light-DOM overlay
@@ -1932,7 +2239,10 @@
   }
 
   function setStatus(message) {
-    if (state.ui) state.ui.status.textContent = message;
+    if (!state.ui) return;
+    if (state.ui.status.textContent === message) return;
+    state.ui.status.textContent = message;
+    keepSatellitesInVideo(['status']);
   }
 
   function autoLabel() {
@@ -1968,6 +2278,9 @@
     state.lastCueTokens = [];
     state.lastCueText = '';
     state.captionStreamWords = [];
+    state.captionStreamSpeakers = [];
+    state.queueSpeakers = [];
+    state.manualHistorySpeakers = [];
     state.currentPeripheralContext = null;
     state.manualHistory = [];
     state.focusSource = null;
@@ -1985,11 +2298,12 @@
     // Snapshot the visible caption without replaying it through the previous
     // timing engine. In block mode, seed the main interpolation timeline once.
     const currentText = getCaptionText();
-    const currentTokens = E.tokenize(currentText);
+    const currentTokens = E.glueSpeakerMarks(E.tokenize(currentText));
     state.lastCueTokens = currentTokens;
     state.lastCueText = currentText;
     if (mode === 'cadence' && state.contextMode === 'minus-one') {
-      state.captionStreamWords = currentTokens.slice(-80);
+      state.captionStreamWords = E.createSpeakerTracker().assign(currentTokens).words.slice(-80);
+      state.captionStreamSpeakers = state.captionStreamWords.map(() => state.currentSpeaker || 1);
     }
     if (mode === 'block' && currentTokens.length) {
       noteCaptionActivity();
@@ -2029,6 +2343,10 @@
     ui.settings.dataset.placement = placement;
     const room = Math.max(180, placement === 'above' ? above : below);
     ui.settings.style.maxHeight = `${Math.round(Math.min(room, 600))}px`;
+    // v1.11: the reader can sit to one side now, so keep the sheet in the tab.
+    const width = ui.settings.offsetWidth;
+    const centre = panelRect.left - hostRect.left + panelRect.width / 2;
+    ui.settings.style.setProperty('--shift', `${Math.round(shiftToFit(centre, width, 8, hostRect.width - 8))}px`);
   }
 
   // ---------------------------------------------------------------------------
@@ -2111,6 +2429,7 @@
     state.ui.toastText.textContent = message;
     state.ui.toastUndo.hidden = !withUndo;
     state.ui.toast.hidden = false;
+    keepSatellitesInVideo();
     if (state.toastTimer) clearTimeout(state.toastTimer);
     state.toastTimer = window.setTimeout(hideToast, 8000);
   }
@@ -2271,10 +2590,12 @@
     if (!state.ui) return;
     state.ui.status.textContent = message;
     state.ui.status.classList.add('notice');
+    keepSatellitesInVideo(['status']);
   }
 
   function clearNotice() {
     state.ui?.status.classList.remove('notice');
+    keepSatellitesInVideo(['status']);
   }
 
   function explainCaptionState() {
@@ -2324,6 +2645,7 @@
     state.lastCueText = '';
     state.lastCueTokens = [];
     state.captionStreamWords = [];
+    resetSpeakers();
     state.currentPeripheralContext = null;
     state.hasCaptionActivity = false;
     state.pauseDisplayed = false;
@@ -2354,6 +2676,8 @@
     if (state.experimental.timedEnabled) attachExperimentalTextTracks();
     if (state.experimental.timedEnabled || state.timingMode === 'block') startExperimentalLoop();
     startKaraokeLoop();
+    state.trackDisplayedKey = '';
+    startTrackLoop();
     readCurrentCaption();
   }
 
@@ -2366,6 +2690,7 @@
     state.lastCueText = '';
     state.lastCueTokens = [];
     state.captionStreamWords = [];
+    resetSpeakers();
     state.currentPeripheralContext = null;
     state.hasCaptionActivity = false;
     state.pauseDisplayed = false;
@@ -2378,10 +2703,12 @@
     state.player?.classList.remove('fovea-hide-native-captions');
     restoreCaptionsIfWeChangedThem();
     clearNotice();
+    exitBoxResize(false);
     state.ui.panel.hidden = true;
     syncToggleControls();
     stopExperimentalLoop();
     stopKaraokeLoop();
+    stopTrackLoop();
     if (state.negativeOverlay) state.negativeOverlay.style.display = 'none';
     syncNegativeHighlight();
   }
@@ -2429,6 +2756,7 @@
   function manualFocusSource() {
     return {
       words: state.manualHistory.concat(state.queue.slice(0, 2)),
+      speakers: state.manualHistorySpeakers.concat(state.queueSpeakers.slice(0, 2)),
       activeIndex: state.manualHistory.length - 1
     };
   }
@@ -2449,6 +2777,8 @@
   function showFocus(source, extra = null) {
     const selection = selectFocusFrom(source);
     if (!selection || !selection.word) return false;
+    // v1.9: the focus word's speaker, when the source knows it.
+    if (Array.isArray(source.speakers)) applySpeaker(source.speakers[selection.focusIndex]);
     displayWord(selection.word, selection);
     diag('display', {
       focusOffset: focusPolicy().offset,
@@ -2548,12 +2878,20 @@
     if (!state.enabled || !rawText) return;
     // v1.7: "[Music]" and similar cues are shown as notes, never as text.
     const text = E.replaceMusicCues(rawText);
-    const nextTokens = E.tokenize(text);
+    // v1.9: a lone ">>" travels with the next word through the caption diff.
+    const nextTokens = E.glueSpeakerMarks(E.tokenize(text));
     if (!nextTokens.length) return;
 
     const previousTokens = state.lastCueTokens.slice();
     const delta = E.analyseCaptionDelta(previousTokens, nextTokens);
-    const additions = delta.added;
+    // v1.9: ">>" (a new person speaking) is never shown as a word; each new
+    // word records its speaker for conversation mode.
+    const tagged = speakerTracker.assign(delta.added);
+    const additions = tagged.words;
+    const additionSpeakers = tagged.speakers;
+    if (delta.kind !== 'unchanged') {
+      considerSuggestions({ speakerChanges: speakerTracker.changes, lyricLines: noteLiveLyrics(rawText) });
+    }
     state.lastDelta = delta;
     state.lastCueTokens = nextTokens;
     state.lastCueText = text;
@@ -2576,18 +2914,29 @@
     if (!additions.length) return;
 
     state.captionStreamWords.push(...additions);
+    state.captionStreamSpeakers.push(...additionSpeakers);
     state.captionStreamSeq += additions.length;
     if (state.captionStreamWords.length > 80) state.captionStreamWords = state.captionStreamWords.slice(-80);
+    if (state.captionStreamSpeakers.length !== state.captionStreamWords.length) {
+      state.captionStreamSpeakers = state.captionStreamSpeakers.slice(-state.captionStreamWords.length);
+      while (state.captionStreamSpeakers.length < state.captionStreamWords.length) state.captionStreamSpeakers.unshift(1);
+    }
 
     noteCaptionActivity();
     state.player?.classList.add('fovea-hide-native-captions');
+
+    // v1.8: with the whole track, the words come from it, not from this update.
+    if (readerUsesTrack()) {
+      startTrackLoop();
+      return;
+    }
 
     // v1.3: switching seeds Block interpolation from the visible caption,
     // which already contains these additions, so nothing more to do here.
     if (considerAutoTiming(additions.length)) return;
 
     if (state.timingMode === 'block') {
-      ingestBlockInterpolation(additions, Number(state.video?.currentTime) || 0);
+      ingestBlockInterpolation(additions, Number(state.video?.currentTime) || 0, additionSpeakers);
       startExperimentalLoop();
       renderBlockMainReader();
       updateStatusForMode();
@@ -2600,6 +2949,7 @@
       // word. Normal focus shows it; Fovea −1 shows the word before it.
       const source = {
         words: state.captionStreamWords.slice(),
+        speakers: state.captionStreamSpeakers.slice(),
         activeIndex: state.captionStreamWords.length - 1,
         seqEnd: state.captionStreamSeq
       };
@@ -2615,7 +2965,11 @@
 
     // Fixed-WPM mode intentionally retains the original paced queue as an option.
     state.queue.push(...additions);
-    if (state.queue.length > 100) state.queue = state.queue.slice(-100);
+    state.queueSpeakers.push(...additionSpeakers);
+    if (state.queue.length > 100) {
+      state.queue = state.queue.slice(-100);
+      state.queueSpeakers = state.queueSpeakers.slice(-100);
+    }
     refreshManualContext();
     runReaderStep();
   }
@@ -2893,8 +3247,8 @@
     state.experimental.blockDisplayedKey = '';
   }
 
-  function ingestBlockInterpolation(additions, videoTime) {
-    const decision = blockTimeline.ingest(additions, videoTime);
+  function ingestBlockInterpolation(additions, videoTime, speakers) {
+    const decision = blockTimeline.ingest(additions, videoTime, speakers);
     if (decision) feedKaraokeBlock();
     if (decision) syncPaceControls();
     if (decision) {
@@ -2938,7 +3292,7 @@
     if (state.currentWord && !state.pauseDisplayed && performance.now() - state.wordShownAt < state.wordHoldMs) return;
     state.experimental.blockDisplayedKey = displayKey;
 
-    const source = { words: events.map((item) => item.word), activeIndex: latestIndex };
+    const source = { words: events.map((item) => item.word), speakers: events.map((item) => item.speaker || 1), activeIndex: latestIndex };
     state.focusSource = source;
     showFocus(source, {
       plannedTime: Math.round(event.time * 1000) / 1000,
@@ -3038,8 +3392,186 @@
   // E.createKaraokeTrack groups them into lines; this section draws one of
   // four styles inside the reading row. Only the settings are saved.
   // ---------------------------------------------------------------------------
-  const karaokeTrack = E.createKaraokeTrack();
+  // DOM-fed karaoke track (v1.6). v1.8: when the whole caption track is
+  // known, karaokeTrack points at a track built from it instead.
+  const domKaraokeTrack = E.createKaraokeTrack();
+  let karaokeTrack = domKaraokeTrack;
   const KARAOKE_REST_HOLD = 1.5;       // seconds the last line stays before the gap notes
+
+  // ---------------------------------------------------------------------------
+  // v1.8 read-ahead lyrics. track-hook.js (in the page) passes on a copy of
+  // the caption track YouTube's player downloads. With it, the reader and
+  // karaoke know every word and line before it is spoken. Live streams, ads
+  // and videos without a track keep the caption-by-caption behaviour.
+  // ---------------------------------------------------------------------------
+  const trackCache = new Map();        // videoId -> parsed track (newest last, at most 6)
+  let lyricsKaraoke = null;            // { track, budget, karaoke }
+  let lyricsBudgetCheckedAt = 0;
+
+  function currentVideoId() {
+    return SOURCE.videoId ? SOURCE.videoId(location) : '';
+  }
+
+  function onTrackMessage(event) {
+    if (event.source !== window) return;
+    const data = event.data;
+    if (!data || data.source !== 'fovea-track-hook' || data.type !== 'track') return;
+    const raw = data.track;
+    if (!raw || typeof raw.videoId !== 'string' || !raw.videoId || !raw.json) return;
+    let parsed;
+    try {
+      parsed = E.parseCaptionTrack(raw.json);
+    } catch (_) {
+      return;
+    }
+    if (!parsed.words.length) return;
+    const entry = {
+      videoId: raw.videoId.slice(0, 32),
+      lang: String(raw.lang || '').slice(0, 16),
+      kind: raw.kind === 'asr' ? 'asr' : 'uploaded',
+      words: parsed.words,
+      wordTimed: parsed.wordTimed,
+      blocks: parsed.blocks,
+      speakerChanges: parsed.speakerChanges || 0,
+      lyricLines: parsed.lyricLines || 0
+    };
+    trackCache.delete(entry.videoId);
+    trackCache.set(entry.videoId, entry);
+    while (trackCache.size > 6) trackCache.delete(trackCache.keys().next().value);
+    diag('track', {
+      words: entry.words.length,
+      blocks: entry.blocks,
+      wordTimed: entry.wordTimed,
+      kind: entry.kind,
+      lang: entry.lang,
+      current: entry.videoId === currentVideoId()
+    });
+    if (entry.videoId === currentVideoId()) onTrackChanged();
+  }
+
+  /** The whole caption track for this video, when it can be used now. */
+  function captionTrack() {
+    if (!state.useCaptionTrack || state.pageKind === 'live') return null;
+    if (SOURCE.adShowing?.(state.player)) return null;
+    if (Number(state.video?.duration) === Infinity) return null; // a live stream
+    return trackCache.get(currentVideoId()) || null;
+  }
+
+  /** The reader uses track timing in Automatic only; a chosen mode is kept. */
+  function readerUsesTrack() {
+    return state.timingChoice === 'auto' && Boolean(captionTrack());
+  }
+
+  function readAheadSeconds() {
+    return ((Number(state.readAheadMs) || 0) / 1000) * videoRate();
+  }
+
+  function readAheadLabel() {
+    return state.readAheadMs > 0 ? `${state.readAheadMs} ms` : 'Off';
+  }
+
+  function onTrackChanged() {
+    lyricsKaraoke = null;
+    state.trackDisplayedKey = '';
+    state.trackGapIndex = -1;
+    state.karaoke.renderKey = '';
+    if (!state.enabled) return;
+    if (readerUsesTrack()) {
+      clearPauseTimer();
+      hideToast();
+    }
+    const track = captionTrack();
+    if (track) considerSuggestions({ speakerChanges: track.speakerChanges, lyricLines: track.lyricLines });
+    startTrackLoop();
+    if (karaokeActive()) startKaraokeLoop();
+  }
+
+  function startTrackLoop() {
+    if (state.trackRaf !== null || !state.enabled || !readerUsesTrack()) return;
+    const tick = () => {
+      state.trackRaf = null;
+      if (!state.enabled || !readerUsesTrack()) return;
+      renderTrackReader();
+      state.trackRaf = requestAnimationFrame(tick);
+    };
+    state.trackRaf = requestAnimationFrame(tick);
+  }
+
+  function stopTrackLoop() {
+    if (state.trackRaf !== null) cancelAnimationFrame(state.trackRaf);
+    state.trackRaf = null;
+  }
+
+  /** Reader word from the track: the newest word at the video time (plus Show early). */
+  function renderTrackReader() {
+    const track = captionTrack();
+    if (!track || !state.video || !state.ui) return;
+    const now = (Number(state.video.currentTime) || 0) + readAheadSeconds();
+    const index = E.timedIndexAt(track.words, now);
+    if (index < 0) return;
+    const word = track.words[index];
+    const next = track.words[index + 1] || null;
+    // A long silence after the word: the gap marker, once per gap.
+    const wordEnd = word.time + (word.dur || Math.min(next ? next.time - word.time : 1, 1));
+    if (state.pauseMarker && now - wordEnd >= state.pauseAfterSeconds && (!next || next.time > now)) {
+      if (state.trackGapIndex !== index && !state.pauseDisplayed) {
+        state.trackGapIndex = index;
+        renderPauseMarker();
+      }
+      return;
+    }
+    const key = `${index}|${state.contextMode}|${state.contextWords}`;
+    if (key === state.trackDisplayedKey && !state.pauseDisplayed) return;
+    state.trackDisplayedKey = key;
+    state.trackGapIndex = -1;
+    // A window around the word: the focus rule never needs more than 2 each side.
+    const from = Math.max(0, index - 4);
+    const slice = track.words.slice(from, index + 5);
+    const source = { words: slice.map((item) => item.word), speakers: slice.map((item) => item.speaker || 1), activeIndex: index - from };
+    state.focusSource = source;
+    if (!showFocus(source, { plannedTime: word.time, plannedSource: 'track' })) return;
+    const early = state.readAheadMs > 0 ? ` · words ${state.readAheadMs} ms early` : '';
+    setStatus(`Auto · Whole caption track · ${track.wordTimed ? 'YouTube word times' : 'line times'}${early}`);
+  }
+
+  /** Karaoke reads the whole track when there is one; returns true if it does. */
+  function syncKaraokeSource() {
+    const track = karaokeActive() ? captionTrack() : null;
+    if (!track) {
+      if (karaokeTrack !== domKaraokeTrack) {
+        karaokeTrack = domKaraokeTrack;
+        state.karaoke.renderKey = '';
+      }
+      return false;
+    }
+    let budget = lyricsKaraoke?.budget;
+    const nowMs = performance.now();
+    if (!lyricsKaraoke || lyricsKaraoke.track !== track || nowMs - lyricsBudgetCheckedAt > 500) {
+      lyricsBudgetCheckedAt = nowMs;
+      budget = karaokeCharBudget();
+    }
+    if (!lyricsKaraoke || lyricsKaraoke.track !== track || lyricsKaraoke.budget !== budget) {
+      const built = E.createKaraokeTrack({ maxEntries: 1e6 });
+      const words = track.words;
+      let i = 0;
+      while (i < words.length) {
+        const block = words[i].block;
+        const items = [];
+        while (i < words.length && words[i].block === block) {
+          items.push({ key: `t${i}`, word: words[i].word, time: words[i].time, dur: words[i].dur });
+          i += 1;
+        }
+        built.add(items, { block: `t${block}`, maxChars: budget });
+      }
+      lyricsKaraoke = { track, budget, karaoke: built };
+      state.karaoke.renderKey = '';
+    }
+    if (karaokeTrack !== lyricsKaraoke.karaoke) {
+      karaokeTrack = lyricsKaraoke.karaoke;
+      state.karaoke.renderKey = '';
+    }
+    return true;
+  }
 
   function karaokeActive() {
     return Boolean(state.karaokeOn);
@@ -3061,7 +3593,7 @@
   }
 
   function clearKaraokeTrack() {
-    karaokeTrack.clear();
+    domKaraokeTrack.clear();
     state.karaoke.lastBlockId = 0;
     state.karaoke.renderKey = '';
   }
@@ -3074,7 +3606,7 @@
     const fresh = events.filter((event) => Number(event.id) > k.lastBlockId);
     if (fresh.length) {
       k.blockSeq += 1;
-      karaokeTrack.add(fresh.map((event) => ({ key: `b${event.id}`, word: event.word, time: event.time })),
+      domKaraokeTrack.add(fresh.map((event) => ({ key: `b${event.id}`, word: event.word, time: event.time })),
         { block: `b${k.blockSeq}`, maxChars: karaokeCharBudget() });
       k.lastBlockId = Math.max(k.lastBlockId, ...fresh.map((event) => Number(event.id) || 0));
     }
@@ -3082,7 +3614,7 @@
   }
 
   function syncKaraokeBlockTimes() {
-    karaokeTrack.syncTimes(blockTimeline.state.events.map((event) => ({ key: `b${event.id}`, time: event.time })));
+    domKaraokeTrack.syncTimes(blockTimeline.state.events.map((event) => ({ key: `b${event.id}`, time: event.time })));
   }
 
   /** Word by word and fixed speed: the words start now (plus the display delay). */
@@ -3091,7 +3623,7 @@
     const k = state.karaoke;
     const start = (Number(state.video?.currentTime) || 0) + (Number(delaySeconds) || 0);
     k.blockSeq += 1;
-    karaokeTrack.add(words.map((word) => {
+    domKaraokeTrack.add(words.map((word) => {
       k.wordSeq += 1;
       return { key: `${prefix}${k.wordSeq}`, word, time: start, dur: durationSeconds };
     }), { block: prefix === 'm' ? null : `${prefix}${k.blockSeq}`, maxChars: karaokeCharBudget() });
@@ -3118,11 +3650,14 @@
     const ui = state.ui;
     if (!ui?.karaoke) return;
     const active = karaokeActive();
-    const choice = active ? state.karaokeStyle : 'off';
+    // v1.9: one mode button for karaoke and Conversation mode.
+    const choice = active ? state.karaokeStyle : state.conversationMode ? 'conversation' : 'off';
     const label = ui.karaokeChoices.find((item) => item.dataset.karaokeChoice === choice)?.textContent || 'Off';
     ui.karaokeToggle.dataset.on = String(active);
-    ui.karaokeToggle.setAttribute('aria-label', `Karaoke: ${active ? label : 'off'}`);
-    ui.karaokeToggle.title = active ? `Karaoke: ${label}` : 'Karaoke';
+    ui.karaokeToggle.dataset.mode = active ? 'karaoke' : choice;
+    const modeLabel = active ? `Karaoke: ${label}` : choice === 'conversation' ? 'Conversation mode' : 'Normal reader';
+    ui.karaokeToggle.setAttribute('aria-label', `Mode: ${modeLabel}`);
+    ui.karaokeToggle.title = choice === 'off' ? 'Mode: karaoke or conversation' : `Mode: ${modeLabel}`;
     ui.karaokeChoices.forEach((item) => item.setAttribute('aria-checked', String(item.dataset.karaokeChoice === choice)));
     ui.karaokeOn.checked = state.karaokeOn;
     ui.karaokeStyle.value = state.karaokeStyle;
@@ -3151,11 +3686,16 @@
   function setKaraoke(on) {
     const was = karaokeActive();
     state.karaokeOn = Boolean(on);
+    if (state.karaokeOn && state.conversationMode) {
+      state.conversationMode = false;
+      syncConversationUi();
+    }
     if (karaokeActive() && !was) {
       clearKaraokeTrack();
       if (state.timingMode === 'block') feedKaraokeBlock();
     }
     diag('setting', { karaoke: karaokeActive(), karaokeStyle: state.karaokeStyle });
+    if (state.karaokeOn) hideSuggestion('karaoke');
     savePreferencesSoon();
     syncKaraokeUi();
   }
@@ -3164,6 +3704,9 @@
   function chooseKaraoke(choice) {
     if (choice === 'off') {
       setKaraoke(false);
+      if (state.conversationMode) setConversationMode(false);
+    } else if (choice === 'conversation') {
+      setConversationMode(true);
     } else if (['stage', 'singalong', 'singalong-sides', 'scroll'].includes(choice)) {
       state.karaokeStyle = choice;
       if (karaokeActive()) {
@@ -3304,7 +3847,12 @@
     const ui = state.ui;
     if (!ui?.karaoke || !state.enabled || !karaokeActive()) return;
     let videoTime = Number(state.video?.currentTime) || 0;
-    if (state.timingMode === 'block') {
+    if (syncKaraokeSource()) {
+      // v1.8: lyrics from the whole track follow the video clock exactly. The
+      // Sing-along word can run early (Show each word early); the Stage ball
+      // stays on the beat and the next line is shown below instead.
+      if (state.karaokeStyle.startsWith('singalong')) videoTime += readAheadSeconds();
+    } else if (state.timingMode === 'block') {
       syncKaraokeBlockTimes();
       videoTime -= state.blockDelayMs / 1000;
     }
@@ -3330,6 +3878,9 @@
     const key = [style, frame.line, lineKey(current), lineKey(next), ...past.map(lineKey)].join('|');
     if (key !== k.renderKey) {
       const lineChanged = k.renderedLine !== frame.line;
+      // v1.8: the line shown below is about to become the main line.
+      const promoted = lineChanged && current.length > 0 && lineKey(current) === k.belowKey;
+      k.belowKey = lineKey(next);
       k.renderKey = key;
       k.renderedLine = frame.line;
       const built = karaokeLine(current, style === 'stage');
@@ -3348,6 +3899,23 @@
       k.lastWordIndex = null;
       k.lastProgress = -1;
       k.needsFit = true;
+      if (style === 'stage' && promoted && !reducedMotion() && typeof built.line.animate === 'function') {
+        // v1.8: the next line eases up from below into the main line, and the
+        // line after it fades in underneath.
+        try {
+          built.line.animate([
+            { transform: 'translateY(.95em) scale(.6)', opacity: 0.6 },
+            { transform: 'none', opacity: 1 }
+          ], { duration: 420, easing: 'cubic-bezier(.45,0,.2,1)' });
+          const below = ui.karaokeBelow.firstElementChild;
+          if (below && typeof below.animate === 'function') {
+            below.animate([
+              { transform: 'translateY(.6em)', opacity: 0 },
+              { transform: 'none', opacity: 1 }
+            ], { duration: 360, delay: 160, easing: 'ease-out', fill: 'backwards' });
+          }
+        } catch (_) { /* decorative */ }
+      }
       if (style === 'scroll' && lineChanged && current.length && !reducedMotion() && typeof built.line.animate === 'function') {
         try {
           built.line.animate([{ transform: 'translateY(.45em)', opacity: 0.4 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'ease-out' });
@@ -3539,9 +4107,9 @@
     if (!state.ui?.toggle || !state.player || !state.host) return;
     const playerRect = state.player.getBoundingClientRect();
     const hostRect = getOverlayRect();
-    const widthFactor = window.innerWidth <= 650 ? 0.98 : 0.96;
-    // Keep the reader's original scaling relative to the player dimensions.
-    state.ui.panel.style.width = `${Math.min(playerRect.width * widthFactor, 940)}px`;
+    // v1.11: the reader's width follows the box size setting (fit the words
+    // or a custom share of the video), not always the whole video.
+    applyReaderWidth();
     // v1.3: on Shorts (no control bar) the button sits at the Short's top
     // centre, away from YouTube's own top-corner buttons.
     const pillWidth = state.ui.toggle.offsetWidth || 96;
@@ -3554,19 +4122,375 @@
     state.ui.toggle.style.top = `${top}px`;
   }
 
+  /** v1.10: the Large print preset (% of the video box). */
+  const LARGE_PRINT_PCT = 10;
+  /** v1.10: how long a size change eases when the video box changes size. */
+  const WORD_SIZE_EASE_MS = 240;
+  let wordSizeEase = null;
+
+  /** Set the text size (% of the video box) from the slider, a preset or Ctrl+scroll. */
+  function setWordSizePct(pct, syncSlider = true) {
+    const checked = E.sanitizeSettings({ wordSizePct: pct }, { wordSizePct: DEFAULTS.wordSizePct }).wordSizePct;
+    state.wordSizePct = checked;
+    if (syncSlider && state.ui?.wordSize) state.ui.wordSize.value = String(checked);
+    applyWordSize(true);
+    applyReaderAnchor();
+    savePreferencesSoon();
+    return checked;
+  }
+
+  function resizeWithWheel(event) {
+    if (!event.ctrlKey || !event.deltaY) return;
+    // Stops the page zooming while the pointer is over the captions.
+    event.preventDefault();
+    const pct = setWordSizePct(state.wordSizePct + (event.deltaY < 0 ? 0.5 : -0.5));
+    showToast(`Text size ${E.formatWordSize(pct, state.wordSize)}`, false);
+    if (state.toastTimer) clearTimeout(state.toastTimer);
+    state.toastTimer = window.setTimeout(hideToast, 1600);
+  }
+
+  function setWordSizePx(px) {
+    state.wordSize = px;
+    state.ui.panel.style.setProperty('--word-size', `${px}px`);
+    state.karaoke.needsFit = true;
+    fitCurrentWord();
+  }
+
+  /**
+   * v1.10: text size is a percentage of the video box. Work out the pixel
+   * size for the player's current size and apply it. When the video box
+   * changes size (full screen, theatre mode, a resized window) the text eases
+   * to its new size instead of jumping, unless motion is reduced.
+   */
+  function applyWordSize(immediate = false) {
+    if (!state.ui?.panel) return;
+    const rect = state.player?.getBoundingClientRect();
+    const target = E.wordSizePxFor(state.wordSizePct, rect?.width, rect?.height);
+    if (state.ui.wordSizeValue) state.ui.wordSizeValue.textContent = E.formatWordSize(state.wordSizePct, target);
+    if (state.ui.wordSize) state.ui.wordSize.setAttribute('aria-valuetext', `${E.formatWordSize(state.wordSizePct, target).replace(' · ≈', ', about')} now`);
+    if (state.ui.sizeLarge) state.ui.sizeLarge.setAttribute('aria-pressed', String(state.wordSizePct === LARGE_PRINT_PCT));
+    if (wordSizeEase && wordSizeEase.to === target && !immediate) return;
+    if (wordSizeEase) { cancelAnimationFrame(wordSizeEase.frame); wordSizeEase = null; }
+    const from = state.wordSize;
+    const visible = state.ui.panel && !state.ui.panel.hidden && state.sizeApplied;
+    state.sizeApplied = true;
+    if (immediate || !visible || reducedMotion() || Math.abs(target - from) < 1) {
+      setWordSizePx(target);
+      return;
+    }
+    const start = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / WORD_SIZE_EASE_MS);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setWordSizePx(t >= 1 ? target : Math.round((from + (target - from) * eased) * 10) / 10);
+      applyReaderAnchor();
+      if (t < 1 && wordSizeEase) wordSizeEase.frame = requestAnimationFrame(step);
+      else wordSizeEase = null;
+    };
+    wordSizeEase = { to: target, frame: requestAnimationFrame(step) };
+  }
+
+  /** v1.10: shrink a word that is wider than the reader (never grow it). */
+  function fitCurrentWord() {
+    const word = state.ui?.currentWord;
+    if (!word || !state.ui.before) return;
+    word.style.fontSize = '';
+    // The focus letter is kept centred, so the longer side sets the width.
+    const side = Math.max(state.ui.before.scrollWidth, state.ui.after.scrollWidth);
+    const natural = side * 2 + state.ui.orp.scrollWidth;
+    // v1.11: "Fit the words" widens the box for a long word (up to the video).
+    // scrollWidth is at least the column's width, so measure the text itself.
+    const textWidth = (el) => {
+      if (!el.firstChild) return 0;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().width;
+    };
+    const textSide = Math.max(textWidth(state.ui.before), textWidth(state.ui.after));
+    noteWordWidth(state.wordSize > 0 ? (textSide * 2 + textWidth(state.ui.orp)) / state.wordSize : 0);
+    if (applyReaderWidth() && !state.boxResize) applyReaderAnchor();
+    const available = word.clientWidth;
+    if (!(available > 0)) return;
+    if (natural > available + 1) word.style.fontSize = `calc(var(--word-size) * ${Math.max(0.4, available / natural).toFixed(3)})`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.11 reader box. By default the box fits the words (wide enough for a
+  // word of about ten letters, wider for a long word), so the captions can be
+  // dragged left and right as well as up and down. Settings > Look > Reader
+  // box size offers a custom width (a share of the video's width, so it
+  // scales with the player) and a resize mode with handles on the video.
+  // ---------------------------------------------------------------------------
+  /** A long word keeps the box wide for this long, so it does not flicker. */
+  const BOX_FIT_HOLD_MS = 2000;
+  const READER_LABEL = 'Reading display. Drag to move the reader. Use arrow keys to reposition, Shift plus arrow for larger moves, or Home to reset. Hover or focus to reveal controls.';
+  const RESIZE_LABEL = 'Resizing the reader box. Left and Right arrows make it narrower or wider, Up and Down change the text size, Home fits the words. Drag to move it. Press Enter or Escape when done.';
+
+  /** Remember the widest recent word (in em), and let the box narrow again after a pause. */
+  function noteWordWidth(em) {
+    if (!Number.isFinite(em) || em < 0) return;
+    const fit = state.boxFit;
+    const now = performance.now();
+    if (em >= fit.em || now - fit.at > BOX_FIT_HOLD_MS) {
+      fit.em = em;
+      fit.at = now;
+    }
+  }
+
+  /** Reader width per centre-column width, and the column gaps, for the side-word layout. */
+  function readerSideLayout() {
+    if (state.contextMode === 'off') return { ratio: 1, gaps: 0 };
+    const viewport = window.innerWidth;
+    const gap = viewport <= 650 ? 3 : Math.max(3, Math.min(24, state.wordSize * 0.2));
+    // These match the .ghost-window grid columns (and its narrow-window variants).
+    if (viewport <= 380) return { ratio: 4.5 / 2.5, gaps: 2 * gap };
+    if (viewport <= 650) return { ratio: 6.1 / 2.5, gaps: 4 * gap };
+    return { ratio: 6.7 / 2.7, gaps: 4 * gap };
+  }
+
+  /** Set the reader's width from the box size setting. Returns true if it changed. */
+  function applyReaderWidth() {
+    const panel = state.ui?.panel;
+    if (!panel || !state.player) return false;
+    const rect = state.player.getBoundingClientRect();
+    const side = readerSideLayout();
+    const width = E.readerBoxWidth({
+      boxSize: state.boxSize,
+      boxWidthPct: state.boxWidthPct,
+      videoWidth: rect.width,
+      maxFraction: window.innerWidth <= 650 ? 0.98 : 0.96,
+      wordPx: state.wordSize,
+      wordEm: state.boxFit.em,
+      sideRatio: side.ratio,
+      extraPx: side.gaps + 8,
+      karaoke: karaokeActive()
+    });
+    if (width === null) return false;
+    const value = `${width}px`;
+    if (panel.style.width === value) return false;
+    panel.style.width = value;
+    state.karaoke.needsFit = true;
+    return true;
+  }
+
+  /** How far to move something centred at `centre` (width `width`) to keep it within lo..hi. */
+  function shiftToFit(centre, width, lo, hi) {
+    if (!(width > 0)) return 0;
+    if (hi - lo <= width) return (lo + hi) / 2 - centre;
+    return Math.max(lo + width / 2, Math.min(hi - width / 2, centre)) - centre;
+  }
+
+  /**
+   * v1.11: the status line, control bar, notices and resize bar are centred on
+   * the reader, which can now sit to one side. Slide each one sideways just
+   * enough to stay inside the video (and the settings sheet inside the tab).
+   */
+  function keepSatellitesInVideo(only) {
+    const ui = state.ui;
+    if (!ui?.panel || ui.panel.hidden || !state.player) return;
+    const hostRect = getOverlayRect();
+    const panelRect = ui.panel.getBoundingClientRect();
+    const playerRect = state.player.getBoundingClientRect();
+    let lo = 4;
+    let hi = hostRect.width - 4;
+    if (playerRect.width > 0) {
+      const vLo = Math.max(lo, playerRect.left - hostRect.left + 4);
+      const vHi = Math.min(hi, playerRect.right - hostRect.left - 4);
+      if (vHi > vLo) { lo = vLo; hi = vHi; }
+    }
+    ui.panel.style.setProperty('--video-width', `${Math.round(Math.max(120, hi - lo))}px`);
+    const centre = panelRect.left - hostRect.left + panelRect.width / 2;
+    const items = { status: ui.status, dock: ui.controlDock, toast: ui.toast, suggest: ui.suggest, resize: ui.resizeBar };
+    for (const [name, el] of Object.entries(items)) {
+      if (!el || (only && !only.includes(name))) continue;
+      if (el.hidden) continue;
+      el.style.setProperty('--shift', `${Math.round(shiftToFit(centre, el.offsetWidth, lo, hi))}px`);
+    }
+    if (!only && ui.settings && !ui.settings.hidden && ui.settings.dataset.placement !== 'floating') {
+      ui.settings.style.setProperty('--shift', `${Math.round(shiftToFit(centre, ui.settings.offsetWidth, 8, hostRect.width - 8))}px`);
+    }
+  }
+
+  function formatBoxPct(pct) {
+    const value = Math.round(Number(pct) * 10) / 10;
+    return `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
+  }
+
+  function syncBoxControls() {
+    const ui = state.ui;
+    if (!ui?.boxSize) return;
+    ui.boxSize.value = state.boxSize;
+    ui.boxWidth.value = String(Math.round(state.boxWidthPct));
+    ui.boxWidthValue.textContent = formatBoxPct(Math.round(state.boxWidthPct));
+    ui.boxWidth.setAttribute('aria-valuetext', `${formatBoxPct(Math.round(state.boxWidthPct))} of the video's width${state.boxSize === 'auto' ? ', not in use while the box fits the words' : ''}`);
+    ui.resizeFit.setAttribute('aria-pressed', String(state.boxSize === 'auto'));
+    ui.resizeSize.textContent = state.boxSize === 'auto' ? 'Width: fits the words' : `Width: ${formatBoxPct(state.boxWidthPct)} of the video`;
+  }
+
+  /** The box's width now, as a share of the video's width. */
+  function currentBoxPct() {
+    const playerRect = state.player?.getBoundingClientRect();
+    const panelRect = state.ui?.panel?.getBoundingClientRect();
+    if (!playerRect || !panelRect || playerRect.width <= 0) return state.boxWidthPct;
+    return E.boxWidthPctFor(panelRect.width, playerRect.width);
+  }
+
+  function refreshReaderBox() {
+    fitCurrentWord();
+    applyReaderAnchor();
+    keepSatellitesInVideo();
+  }
+
+  /** "Fit the words" (auto) or a custom width. */
+  function setBoxSize(size) {
+    state.boxSize = size === 'custom' ? 'custom' : 'auto';
+    syncBoxControls();
+    refreshReaderBox();
+    savePreferencesSoon();
+    setStatus(state.boxSize === 'auto'
+      ? 'The reader box fits the words.'
+      : `The reader box is ${formatBoxPct(state.boxWidthPct)} of the video's width.`);
+  }
+
+  /** A custom width, % of the video's width. The box keeps its centre. */
+  function setBoxWidthPct(pct) {
+    state.boxWidthPct = E.sanitizeSettings({ boxWidthPct: pct }, { boxWidthPct: DEFAULTS.boxWidthPct }).boxWidthPct;
+    state.boxSize = 'custom';
+    syncBoxControls();
+    refreshReaderBox();
+    savePreferencesSoon();
+  }
+
+  function enterBoxResize() {
+    const ui = state.ui;
+    if (!ui || ui.panel.hidden) return;
+    state.boxResizing = true;
+    ui.panel.classList.add('box-resizing');
+    ui.resizeBar.hidden = false;
+    ui.ghostWindow.setAttribute('aria-label', RESIZE_LABEL);
+    syncBoxControls();
+    keepSatellitesInVideo();
+    ui.ghostWindow.focus({ preventScroll: true });
+  }
+
+  function exitBoxResize(announce) {
+    if (!state.boxResizing) return;
+    state.boxResizing = false;
+    state.boxResize = null;
+    const ui = state.ui;
+    if (!ui) return;
+    ui.panel.classList.remove('box-resizing');
+    ui.resizeBar.hidden = true;
+    ui.ghostWindow.setAttribute('aria-label', READER_LABEL);
+    keepSatellitesInVideo();
+    if (announce) {
+      setStatus(state.boxSize === 'auto'
+        ? 'Reader box saved: it fits the words.'
+        : `Reader box saved: ${formatBoxPct(state.boxWidthPct)} of the video's width.`);
+      ui.ghostWindow.focus({ preventScroll: true });
+    }
+  }
+
+  function beginBoxResize(event) {
+    if (event.button !== 0 || !state.boxResizing || !state.ui || !state.player) return;
+    // Keep the reader's own drag (move) out of it.
+    event.stopPropagation();
+    event.preventDefault();
+    const hostRect = getOverlayRect();
+    const panelRect = state.ui.panel.getBoundingClientRect();
+    const rowRect = state.ui.ghostWindow.getBoundingClientRect();
+    state.boxResize = {
+      pointerId: event.pointerId,
+      edge: event.currentTarget.dataset.edge,
+      handle: event.currentTarget,
+      startX: event.clientX,
+      startY: event.clientY,
+      startLeft: panelRect.left - hostRect.left,
+      startWidth: panelRect.width,
+      startPct: state.wordSizePct,
+      rowHeight: Math.max(1, rowRect.height),
+      rowCentre: rowRect.top - hostRect.top + rowRect.height / 2
+    };
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch (_) { /* synthetic events */ }
+  }
+
+  function moveBoxResize(event) {
+    const r = state.boxResize;
+    if (!r || event.pointerId !== r.pointerId || !state.ui || !state.player) return;
+    event.preventDefault();
+    const dx = event.clientX - r.startX;
+    const dy = event.clientY - r.startY;
+    // Corners also change the text size: the box is one line of text tall.
+    if (r.edge.length === 2) {
+      const sign = r.edge[0] === 's' ? 1 : -1;
+      const ratio = Math.max(0.1, (r.rowHeight + 2 * sign * dy) / r.rowHeight);
+      const pct = Math.round(r.startPct * ratio * 2) / 2;
+      if (pct !== state.wordSizePct) setWordSizePct(pct);
+    }
+    const hostRect = getOverlayRect();
+    const playerRect = state.player.getBoundingClientRect();
+    if (playerRect.width <= 0) return;
+    const horizontal = r.edge.includes('w') ? 'w' : 'e';
+    const video = { left: playerRect.left - hostRect.left, width: playerRect.width };
+    const box = E.resizeBoxEdge(horizontal, r.startLeft, r.startWidth, dx, video, E.BOX_MIN_PX);
+    state.boxSize = 'custom';
+    state.boxWidthPct = E.boxWidthPctFor(box.width, playerRect.width);
+    applyReaderWidth();
+    const width = state.ui.panel.getBoundingClientRect().width;
+    const left = horizontal === 'w' ? r.startLeft + r.startWidth - width : r.startLeft;
+    commitManualPanelPosition(left, r.rowCentre - getReaderRowCentreOffset());
+    fitCurrentWord();
+    syncBoxControls();
+    savePreferencesSoon();
+  }
+
+  function endBoxResize(event) {
+    const r = state.boxResize;
+    if (!r || (event.pointerId !== undefined && event.pointerId !== r.pointerId)) return;
+    try { r.handle.releasePointerCapture(r.pointerId); } catch (_) { /* already released */ }
+    state.boxResize = null;
+    keepSatellitesInVideo();
+  }
+
+  function resizeBoxWithKeyboard(event) {
+    const key = event.key;
+    if (key === 'Escape' || key === 'Enter') {
+      event.preventDefault();
+      exitBoxResize(true);
+      return;
+    }
+    if (key === 'Home') {
+      event.preventDefault();
+      setBoxSize('auto');
+      return;
+    }
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      event.preventDefault();
+      const base = state.boxSize === 'custom' ? state.boxWidthPct : currentBoxPct();
+      const step = event.shiftKey ? 10 : 2;
+      setBoxWidthPct(base + (key === 'ArrowRight' ? step : -step));
+      return;
+    }
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      event.preventDefault();
+      setWordSizePct(state.wordSizePct + (key === 'ArrowUp' ? 0.5 : -0.5));
+    }
+  }
+
+  /** v1.10: the reader stays inside the video box (not just the tab). */
   function clampPanelToOverlay(left, top) {
     const hostRect = getOverlayRect();
     const panelRect = state.ui.panel.getBoundingClientRect();
-    const maxLeft = Math.max(0, hostRect.width - panelRect.width);
-    const maxTop = Math.max(0, hostRect.height - panelRect.height);
-    return {
-      left: Math.max(0, Math.min(maxLeft, left)),
-      top: Math.max(0, Math.min(maxTop, top))
-    };
+    const playerRect = state.player?.getBoundingClientRect();
+    const video = playerRect && playerRect.width > 0 && playerRect.height > 0
+      ? { left: playerRect.left - hostRect.left, top: playerRect.top - hostRect.top, width: playerRect.width, height: playerRect.height }
+      : null;
+    return E.clampBoxToVideo(left, top, panelRect.width, panelRect.height, video, hostRect);
   }
 
   function applyReaderAnchor() {
     if (!state.ui?.panel || state.ui.panel.hidden || !state.player || !state.host) return;
+    applyReaderWidth();
     ensureAutoReaderAnchor(false);
     const anchor = state.readerAnchor || state.autoReaderAnchor || { x: 0.5, y: 0.74 };
     const playerRect = state.player.getBoundingClientRect();
@@ -3593,6 +4517,7 @@
     state.ui.panel.style.top = `${position.top}px`;
     state.ui.panel.style.bottom = 'auto';
     state.ui.panel.style.visibility = '';
+    keepSatellitesInVideo();
     syncNegativeHighlight();
   }
 
@@ -3606,6 +4531,7 @@
     state.host.style.width = '100%';
     state.host.style.height = '100%';
     updateTogglePosition();
+    applyWordSize();
     syncPlayerButtonSize();
     placeSettings();
     state.karaoke.needsFit = true;
@@ -3641,6 +4567,7 @@
     state.ui.panel.style.top = `${position.top}px`;
     state.ui.panel.style.bottom = 'auto';
     state.ui.panel.style.transform = 'none';
+    keepSatellitesInVideo();
     syncNegativeHighlight();
     if (state.readerAnchor) {
       state.savedAnchor = { ...state.readerAnchor };
@@ -3658,6 +4585,7 @@
       startY: event.clientY,
       startLeft: panelRect.left - hostRect.left,
       startTop: panelRect.top - hostRect.top,
+      startWidth: panelRect.width,
       moved: false
     };
     state.ui.ghostWindow.setPointerCapture?.(event.pointerId);
@@ -3672,7 +4600,10 @@
     if (!state.drag.moved && Math.hypot(deltaX, deltaY) < 4) return;
     state.drag.moved = true;
     state.ui.panel.classList.add('dragging');
-    commitManualPanelPosition(state.drag.startLeft + deltaX, state.drag.startTop + deltaY);
+    // v1.11: the box can change width as words change ("Fit the words"), so
+    // the drag follows the box's centre, not its left edge.
+    const widthChange = state.ui.panel.getBoundingClientRect().width - state.drag.startWidth;
+    commitManualPanelPosition(state.drag.startLeft + deltaX - widthChange / 2, state.drag.startTop + deltaY);
     event.preventDefault();
   }
 
@@ -3690,6 +4621,10 @@
   }
 
   function movePanelWithKeyboard(event) {
+    if (state.boxResizing) {
+      resizeBoxWithKeyboard(event);
+      return;
+    }
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(event.key)) return;
     event.preventDefault();
     if (event.key === 'Home') {
@@ -3756,6 +4691,7 @@
     if (parts.orp) delete state.ui.currentWord.dataset.empty;
     else state.ui.currentWord.dataset.empty = 'true';
     delete state.ui.panel.dataset.gap;
+    fitCurrentWord();
     syncNegativeHighlight();
   }
 
@@ -3821,8 +4757,12 @@
     }
     const token = state.queue.shift();
     state.manualHistory.push(token);
+    state.manualHistorySpeakers.push(state.queueSpeakers.shift() || 1);
     feedKaraokeWords([token], 'm', 0, (delayForWord(token) / 1000) * videoRate());
-    if (state.manualHistory.length > 40) state.manualHistory = state.manualHistory.slice(-40);
+    if (state.manualHistory.length > 40) {
+      state.manualHistory = state.manualHistory.slice(-40);
+      state.manualHistorySpeakers = state.manualHistorySpeakers.slice(-40);
+    }
     // The paced word is the active word; normal focus shows it and Fovea −1
     // shows the word before it (shared selector).
     showFocus(manualFocusSource());
@@ -3862,6 +4802,7 @@
 
   function schedulePauseMarker() {
     clearPauseTimer();
+    if (readerUsesTrack()) return; // v1.8: the track knows its own gaps
     if (!state.enabled || !state.pauseMarker || !state.hasCaptionActivity || state.paused) return;
     const elapsed = Date.now() - state.lastCaptionChangeAt;
     const remaining = Math.max(0, state.pauseAfterSeconds * 1000 - elapsed);
@@ -3892,6 +4833,7 @@
     state.lastCueText = '';
     state.lastCueTokens = [];
     state.captionStreamWords = [];
+    resetSpeakers();
     state.currentPeripheralContext = null;
     state.hasCaptionActivity = false;
     state.pauseDisplayed = false;
@@ -4035,6 +4977,8 @@
   function onVideoSeeking() {
     deliveryDetector.skipNextSample();
     resetCaptionTracking();
+    state.trackDisplayedKey = '';
+    state.trackGapIndex = -1;
     // A seek is not a speaking pause: clear stale words but keep the learned
     // block pace (v1.0 discarded it on every seek).
     resetExperimentalTimelines({ keepPace: true });
@@ -4116,7 +5060,8 @@
       }
       resetCaptionTracking();
       resetExperimentalTimelines();
-        beginAutoTimingForVideo();
+      beginAutoTimingForVideo();
+      onTrackChanged(); // v1.8: the new video may already have its track
       if (state.experimental.timedEnabled) attachExperimentalTextTracks();
       // A new video may carry a different caption cue layout. Re-snapshot its
       // first stable native-caption position unless the viewer chose a manual
@@ -4135,6 +5080,7 @@
   }
 
   function teardown() {
+    stopTrackLoop();
     window.removeEventListener('resize', syncOverlayLayer);
     window.removeEventListener('scroll', syncOverlayLayer, true);
     document.removeEventListener('fullscreenchange', syncOverlayLayer);
@@ -4190,6 +5136,7 @@
     state.lastCueText = '';
     state.lastCueTokens = [];
     state.captionStreamWords = [];
+    resetSpeakers();
     state.currentPeripheralContext = null;
     state.timer = null;
     state.cadenceTimer = null;
@@ -4202,6 +5149,9 @@
     state.readerAnchor = null;
     state.autoAnchorFromCaptions = false;
     state.drag = null;
+    state.boxResizing = false;
+    state.boxResize = null;
+    state.boxFit = { em: 0, at: 0 };
     state.ui = null;
   }
 
@@ -4237,6 +5187,9 @@
   }
 
   if (SOURCE.navigationEvent) document.addEventListener(SOURCE.navigationEvent, resetForNavigation);
+  // v1.8: caption tracks from track-hook.js; ask for any it kept before Fovea loaded.
+  window.addEventListener('message', onTrackMessage);
+  try { window.postMessage({ source: 'fovea-content', type: 'track-request' }, location.origin); } catch (_) { /* ignore */ }
   // Back/forward can change the page before YouTube's own event fires.
   window.addEventListener('popstate', () => window.setTimeout(ensurePlayer, 0));
   const pageObserver = new MutationObserver(ensurePlayer);

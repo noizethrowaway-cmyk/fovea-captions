@@ -395,7 +395,7 @@
       return t.unitsPerSecond || wpmToUnitsPerSecond(settings().baselineWpm);
     }
 
-    function ingest(additions, videoTime) {
+    function ingest(additions, videoTime, speakers) {
       if (!Array.isArray(additions) || !additions.length) return null;
       const now = Number(videoTime);
       if (!Number.isFinite(now)) return null;
@@ -455,7 +455,7 @@
       t.droppedWords += dropped;
       t.caughtUpWords += leftover.length;
       leftover.forEach((event, i) => {
-        kept.push({ word: event.word, time: now + i * CATCH_UP_GAP, source: 'catch-up', id: event.id });
+        kept.push({ word: event.word, time: now + i * CATCH_UP_GAP, source: 'catch-up', id: event.id, speaker: event.speaker });
       });
       const blockStart = now + leftover.length * CATCH_UP_GAP;
 
@@ -476,7 +476,8 @@
 
       let cumulative = 0;
       additions.forEach((word, i) => {
-        kept.push({ word, time: blockStart + cumulative / unitsPerSecond, source: 'block-interpolation', id: t.nextId++ });
+        const speaker = Array.isArray(speakers) ? speakers[i] : undefined;
+        kept.push({ word, time: blockStart + cumulative / unitsPerSecond, source: 'block-interpolation', id: t.nextId++, speaker });
         cumulative += weights[i];
       });
       kept.sort((a, b) => a.time - b.time);
@@ -612,7 +613,11 @@
     contextOpacity: { type: 'number', min: 20, max: 100, step: 5 },
     wordOpacity: { type: 'number', min: 50, max: 100, step: 5 },
     shadowStrength: { type: 'number', min: 0, max: 100, step: 5 },
-    wordSize: { type: 'number', min: 26, max: 72, step: 2 },
+    // v1.10: text size is a percentage of the video box (was wordSize, 26-72 px).
+    wordSizePct: { type: 'number', min: 2, max: 15, step: 0.5 },
+    // v1.11: the reader box. 'auto' fits the words; 'custom' is a share of the video's width.
+    boxSize: { type: 'enum', values: ['auto', 'custom'] },
+    boxWidthPct: { type: 'number', min: 10, max: 100, step: 0.1 },
     captionBufferMs: { type: 'number', min: 0, max: 600, step: 25 },
     blockDelayMs: { type: 'number', min: 0, max: 600, step: 25 },
     blockBaselineWpm: { type: 'number', min: 120, max: 360, step: 10 },
@@ -636,7 +641,14 @@
     karaokeStyle: { type: 'enum', values: ['stage', 'singalong', 'singalong-sides', 'scroll'] },
     karaokeColor: { type: 'enum', values: ['pink', 'gold', 'cyan', 'focus'] },
     karaokeBall: { type: 'boolean' },
-    wordHoldMs: { type: 'number', min: 0, max: 300, step: 25 }
+    wordHoldMs: { type: 'number', min: 0, max: 300, step: 25 },
+    // v1.8 read-ahead lyrics
+    useCaptionTrack: { type: 'boolean' },
+    readAheadMs: { type: 'number', min: 0, max: 1000, step: 50 },
+    // v1.9 conversation mode
+    conversationMode: { type: 'boolean' },
+    speakerTwoColor: { type: 'color' },
+    suggestModes: { type: 'boolean' }
   };
 
   function validateSetting(rule, value) {
@@ -706,7 +718,179 @@
       if (out.captionBufferMs === 150) out.captionBufferMs = 50;
       if (out.blockDelayMs === 150) out.blockDelayMs = 50;
     }
+    // v1.8 (settings without readAheadMs come from v1.7 or older): the owner
+    // removed the 50 ms display delay. A delay left at the v1.7 default moves
+    // to 0; a delay chosen by hand is kept.
+    if (!has('readAheadMs') && (out.captionBufferMs === 50 || out.blockDelayMs === 50)) {
+      out = { ...out };
+      if (out.captionBufferMs === 50) out.captionBufferMs = 0;
+      if (out.blockDelayMs === 50) out.blockDelayMs = 0;
+    }
+    // v1.10 (settings with wordSize but no wordSizePct come from v1.9 or
+    // older): the owner chose a fresh start. The old pixel size is dropped,
+    // so everyone starts at the default % of the video box.
+    if (isPreTextSizeSettings(out)) {
+      out = { ...out };
+      delete out.wordSize;
+    }
     return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.10 text size relative to the video box
+  // ---------------------------------------------------------------------------
+
+  /** With no video box yet, sizes are worked out for a player this tall. */
+  const WORD_SIZE_REFERENCE_HEIGHT = 720;
+  /** Never smaller than this, so tiny embeds and mini players stay readable. */
+  const WORD_SIZE_MIN_PX = 14;
+  /** Never larger than this, so very large screens do not fill with one word. */
+  const WORD_SIZE_MAX_PX = 220;
+
+  /** Settings saved by v1.9 or older (a pixel wordSize, no wordSizePct). */
+  function isPreTextSizeSettings(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+    const has = (key) => Object.prototype.hasOwnProperty.call(raw, key);
+    return has('wordSize') && !has('wordSizePct');
+  }
+
+  /**
+   * The video box's size basis: its height, or its width when the box is
+   * taller than wide (Shorts), so a portrait video does not get landscape-sized
+   * words. Falls back to the reference height when the box has no size yet.
+   */
+  function videoSizeBasis(width, height) {
+    const w = Number(width);
+    const h = Number(height);
+    const okW = Number.isFinite(w) && w > 0;
+    const okH = Number.isFinite(h) && h > 0;
+    if (okW && okH) return Math.min(w, h);
+    if (okH) return h;
+    return WORD_SIZE_REFERENCE_HEIGHT;
+  }
+
+  /** Pixel size for a percentage of the video box, with a readable floor and a ceiling. */
+  function wordSizePxFor(pct, width, height) {
+    const p = Number.isFinite(Number(pct)) ? Number(pct) : 6;
+    const px = (p / 100) * videoSizeBasis(width, height);
+    return Math.round(Math.min(WORD_SIZE_MAX_PX, Math.max(WORD_SIZE_MIN_PX, px)) * 10) / 10;
+  }
+
+  /** The size label: "6% · ≈ 43 px now". */
+  function formatWordSize(pct, px) {
+    const p = Number(pct);
+    const label = Number.isInteger(p) ? String(p) : p.toFixed(1);
+    return Number.isFinite(Number(px)) ? `${label}% · ≈ ${Math.round(px)} px` : `${label}%`;
+  }
+
+  /**
+   * Keep a box (the reader) inside the video box, which is itself kept inside
+   * the overlay layer (the tab or the fullscreen element). Returns the clamped
+   * left/top in overlay coordinates. When the reader is bigger than the video
+   * it is centred on the video on that axis.
+   */
+  function clampBoxToVideo(left, top, boxWidth, boxHeight, video, layer) {
+    const lw = Math.max(0, Number(layer?.width) || 0);
+    const lh = Math.max(0, Number(layer?.height) || 0);
+    let minX = 0; let maxX = lw; let minY = 0; let maxY = lh;
+    if (video && video.width > 0 && video.height > 0) {
+      minX = Math.max(0, video.left); maxX = Math.min(lw, video.left + video.width);
+      minY = Math.max(0, video.top); maxY = Math.min(lh, video.top + video.height);
+      if (maxX <= minX) { minX = 0; maxX = lw; }
+      if (maxY <= minY) { minY = 0; maxY = lh; }
+    }
+    const fit = (value, lo, hi, size) => {
+      if (hi - lo <= size) return lo + (hi - lo - size) / 2;
+      return Math.max(lo, Math.min(hi - size, value));
+    };
+    return { left: fit(left, minX, maxX, boxWidth), top: fit(top, minY, maxY, boxHeight) };
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.11 reader box width
+  // ---------------------------------------------------------------------------
+
+  /** A custom box is between these shares of the video's width. */
+  const BOX_WIDTH_MIN_PCT = 10;
+  const BOX_WIDTH_MAX_PCT = 100;
+  /** Never narrower than this (or the video, if the video is narrower). */
+  const BOX_MIN_PX = 80;
+  /**
+   * "Fit the words": the reading column is at least this many times the text
+   * size wide (room for a word of about ten letters with its focus letter
+   * centred). Longer words widen the box instead of shrinking.
+   */
+  const BOX_FIT_BASE_EM = 8;
+  /** Extra room around the word, in em (the caption box padding and outline). */
+  const BOX_FIT_PAD_EM = 0.8;
+
+  /**
+   * The reader box's width in px for the current video and text.
+   *   boxSize       'auto' (fit the words) or 'custom'
+   *   boxWidthPct   the custom width, % of the video's width
+   *   videoWidth    the video box's width in px
+   *   maxFraction   the widest "Fit the words" box, as a share of the video (0.96)
+   *   wordPx        the text size in px
+   *   wordEm        the current word's natural width in em (0 for none)
+   *   sideRatio     reader width per centre-column width (1 with side words off)
+   *   extraPx       fixed extra width (column gaps and the panel's padding)
+   *   karaoke       true when a karaoke style is showing (full width when fitting)
+   * Returns null when the video has no width yet.
+   */
+  function readerBoxWidth(o) {
+    const opts = o || {};
+    const vw = Number(opts.videoWidth);
+    if (!Number.isFinite(vw) || vw <= 0) return null;
+    const floor = Math.min(BOX_MIN_PX, vw);
+    if (opts.boxSize === 'custom') {
+      const pct = Number.isFinite(Number(opts.boxWidthPct)) ? Number(opts.boxWidthPct) : 50;
+      const clampedPct = Math.min(BOX_WIDTH_MAX_PCT, Math.max(BOX_WIDTH_MIN_PCT, pct));
+      return Math.round(Math.max(floor, Math.min(vw, (clampedPct / 100) * vw)) * 10) / 10;
+    }
+    const fraction = Number(opts.maxFraction) > 0 && Number(opts.maxFraction) <= 1 ? Number(opts.maxFraction) : 0.96;
+    const maxW = Math.max(floor, vw * fraction);
+    // Karaoke shows whole lyric lines (split to fit the width), so "Fit the
+    // words" keeps the full width there, as in v1.10. A custom width still applies.
+    if (opts.karaoke) return Math.round(maxW * 10) / 10;
+    const px = Number(opts.wordPx) > 0 ? Number(opts.wordPx) : 42;
+    const em = Number(opts.wordEm) > 0 ? Number(opts.wordEm) + BOX_FIT_PAD_EM : 0;
+    const column = Math.max(BOX_FIT_BASE_EM, em) * px;
+    const ratio = Number(opts.sideRatio) >= 1 ? Number(opts.sideRatio) : 1;
+    const extra = Number(opts.extraPx) > 0 ? Number(opts.extraPx) : 0;
+    return Math.round(Math.max(floor, Math.min(maxW, column * ratio + extra)) * 10) / 10;
+  }
+
+  /** A box width in px as a custom width (% of the video's width, 10-100, 0.1 steps). */
+  function boxWidthPctFor(px, videoWidth) {
+    const vw = Number(videoWidth);
+    const w = Number(px);
+    if (!Number.isFinite(vw) || vw <= 0 || !Number.isFinite(w)) return 50;
+    const pct = Math.min(BOX_WIDTH_MAX_PCT, Math.max(BOX_WIDTH_MIN_PCT, (w / vw) * 100));
+    return Math.round(pct * 10) / 10;
+  }
+
+  /**
+   * Resize the box by dragging one side edge. The opposite edge stays put; the
+   * dragged edge stops at the video's edge and the box never gets narrower
+   * than minWidth. edge is 'e' (right) or 'w' (left); left/width/dx are px in
+   * the same coordinates as video.left. Returns { left, width }.
+   */
+  function resizeBoxEdge(edge, startLeft, startWidth, dx, video, minWidth) {
+    const left0 = Number(startLeft) || 0;
+    const width0 = Math.max(0, Number(startWidth) || 0);
+    const d = Number(dx) || 0;
+    const vLeft = Number(video?.left) || 0;
+    const vWidth = Math.max(0, Number(video?.width) || 0);
+    const min = Math.min(Math.max(1, Number(minWidth) || BOX_MIN_PX), vWidth || Infinity);
+    if (edge === 'w') {
+      const right = left0 + width0;
+      const room = vWidth ? right - vLeft : Infinity;
+      const width = Math.max(min, Math.min(room, width0 - d));
+      return { left: right - width, width };
+    }
+    const room = vWidth ? vLeft + vWidth - left0 : Infinity;
+    const width = Math.max(min, Math.min(room, width0 + d));
+    return { left: left0, width };
   }
 
   /** Validate a stored reader position ({ x, y } proportional to the player). */
@@ -1044,6 +1228,180 @@
     };
   }
 
+
+  // ---------------------------------------------------------------------------
+  // v1.9 conversation mode: speaker changes
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Captions mark a new person speaking with ">>" (">>>" for a new topic).
+   * YouTube never says who is speaking, so Fovea only alternates between two
+   * speakers at each mark. Returns { change, rest }: rest is what is left of
+   * the token once the mark is removed (">>Bob:" -> "Bob:").
+   */
+  function speakerMark(token) {
+    const match = /^(?:>{2,3}|&gt;&gt;(?:&gt;)?)(.*)$/su.exec(String(token || ''));
+    if (!match) return { change: false, rest: String(token || '') };
+    return { change: true, rest: match[1] };
+  }
+
+  /**
+   * Alternate speakers 1 and 2 at each mark. assign(tokens) removes the marks
+   * and returns { words, speakers } with one speaker number per word. Two
+   * marks with no words between them count once, so a mark seen twice (a
+   * caption rolling or being revised) does not swap the colours back.
+   */
+  function createSpeakerTracker() {
+    let speaker = 1;
+    let wordsSinceChange = 0;
+    let changes = 0;
+    function assign(tokens) {
+      const words = [];
+      const speakers = [];
+      (Array.isArray(tokens) ? tokens : []).forEach((token) => {
+        const mark = speakerMark(token);
+        if (mark.change) {
+          if (wordsSinceChange > 0) {
+            speaker = speaker === 1 ? 2 : 1;
+            changes += 1;
+          }
+          wordsSinceChange = 0;
+        }
+        if (!mark.rest) return;
+        words.push(mark.rest);
+        speakers.push(speaker);
+        wordsSinceChange += 1;
+      });
+      return { words, speakers };
+    }
+    return {
+      assign,
+      reset() { speaker = 1; wordsSinceChange = 0; changes = 0; },
+      get speaker() { return speaker; },
+      /** Speaker changes counted since the last reset. */
+      get changes() { return changes; }
+    };
+  }
+
+  /**
+   * v1.9: a caption line that looks like sung lyrics: a music note (♪ ♫) and
+   * real words beside it. "[Music]" on its own is not lyrics.
+   */
+  function isLyricLine(text) {
+    const value = String(text || '').replace(/\[[^\]]*\]/g, ' ');
+    return /[\u266A\u266B\u{1F3B5}\u{1F3B6}]/u.test(value) && /\p{L}{2,}/u.test(value.replace(/[\u266A\u266B\u{1F3B5}\u{1F3B6}]/gu, ' '));
+  }
+
+  /**
+   * Attach a lone ">>" to the word after it (">> fine" -> ">>fine"), so the
+   * caption diff matches it like the word itself ("fine") and a caption that
+   * rolls forward is not mistaken for new text.
+   */
+  function glueSpeakerMarks(tokens) {
+    const out = [];
+    let pending = '';
+    (Array.isArray(tokens) ? tokens : []).forEach((token) => {
+      const mark = speakerMark(token);
+      if (mark.change && !mark.rest) { pending = '>>'; return; }
+      out.push(pending ? `>>${mark.change ? mark.rest : token}` : token);
+      pending = '';
+    });
+    if (pending) out.push(pending);
+    return out;
+  }
+
+  /**
+   * Uploaded subtitles often mark dialogue with a dash at the start of a line
+   * ("- Hi.\n- Hello."). Turn those dashes into ">>" marks. Only for text
+   * with real line breaks (the whole caption track), where the dash is known
+   * to start a line.
+   */
+  function dialogueDashesToMarks(text) {
+    return String(text || '').replace(/(^|\n)[ \t]*[-‐–—](?=[ \t]*[\p{L}\p{N}"'‘“(\[])/gu, '$1>> ');
+  }
+
+  /**
+   * v1.8: parse the caption track YouTube's player downloads (json3) into
+   * timed words, so karaoke and the reader can see lyrics before they are
+   * sung. Auto-generated tracks time each word (segs[].tOffsetMs); uploaded
+   * tracks time each caption line only, so a line's words are spread over it
+   * by their syllables, at no slower than secondsPerUnit. Returns
+   * { words: [{ word, time, dur, block }], wordTimed, blocks } with times in
+   * seconds, in order. Never throws; an unusable input gives no words.
+   */
+  function parseCaptionTrack(json, options = {}) {
+    const secondsPerUnit = Number(options.secondsPerUnit) > 0 ? Number(options.secondsPerUnit) : 0.7;
+    const events = json && Array.isArray(json.events) ? json.events : [];
+    const words = [];
+    let timedEvents = 0;
+    let textEvents = 0;
+    let block = 0;
+    let lyricLines = 0;
+    const toSeconds = (ms) => (Number.isFinite(Number(ms)) ? Number(ms) / 1000 : null);
+    const speakers = createSpeakerTracker();
+    const spread = (rawTokens, start, span, blockId) => {
+      // v1.9: remove ">>" marks; each word records its speaker (1 or 2).
+      const tagged = speakers.assign(rawTokens);
+      const tokens = tagged.words;
+      if (!tokens.length) return;
+      const weights = speechWeights(tokens).map((w) => Math.max(0.3, w));
+      const total = weights.reduce((a, b) => a + b, 0);
+      const length = Math.max(0.05, Math.min(span > 0 ? span : total * 0.3, total * secondsPerUnit));
+      let at = start;
+      tokens.forEach((word, i) => {
+        const dur = (length * weights[i]) / total;
+        words.push({ word, time: Math.round(at * 1000) / 1000, dur: Math.round(dur * 1000) / 1000, block: blockId, speaker: tagged.speakers[i] });
+        at += dur;
+      });
+    };
+    for (const event of events) {
+      if (!event || !Array.isArray(event.segs)) continue;
+      const start = toSeconds(event.tStartMs);
+      if (start === null || start < 0) continue;
+      const end = start + Math.max(0, toSeconds(event.dDurationMs) || 0);
+      const segs = event.segs.map((seg) => ({ text: String(seg && seg.utf8 !== undefined ? seg.utf8 : ''), offset: seg ? toSeconds(seg.tOffsetMs) : null }));
+      const text = segs.map((seg) => seg.text).join('');
+      if (!text.trim()) continue;
+      textEvents += 1;
+      block += 1;
+      if (isLyricLine(text)) lyricLines += 1;
+      const timed = segs.length > 1 && segs.some((seg) => seg.offset !== null && seg.offset > 0);
+      if (!timed) {
+        spread(tokenize(replaceMusicCues(dialogueDashesToMarks(text))), start, end - start, block);
+        continue;
+      }
+      timedEvents += 1;
+      const live = segs.filter((seg) => seg.text.trim());
+      live.forEach((seg, i) => {
+        const at = start + (seg.offset || 0);
+        const nextAt = i + 1 < live.length ? start + (live[i + 1].offset || 0) : Math.max(at, end);
+        const tokens = tokenize(replaceMusicCues(seg.text));
+        const single = tokens.length === 1 ? speakers.assign(tokens) : null;
+        if (single) {
+          if (single.words.length) words.push({ word: single.words[0], time: Math.round(at * 1000) / 1000, dur: null, block, speaker: single.speakers[0] });
+        } else spread(tokens, at, nextAt - at, block);
+      });
+    }
+    // Overlapping captions: keep spoken order and never let time run backwards.
+    words.sort((a, b) => a.time - b.time);
+    return { words, wordTimed: textEvents > 0 && timedEvents / textEvents >= 0.3, blocks: textEvents, speakerChanges: speakers.changes, lyricLines };
+  }
+
+  /** v1.8: index of the newest word at or before t in a time-sorted list (-1 if none). */
+  function timedIndexAt(list, t) {
+    const now = Number(t);
+    if (!Array.isArray(list) || !list.length || !Number.isFinite(now)) return -1;
+    let lo = 0;
+    let hi = list.length - 1;
+    if (list[0].time > now) return -1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (list[mid].time <= now) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
   const api = {
     countSyllables,
     hasMusicNotes,
@@ -1053,6 +1411,8 @@
     karaokeSyllableDots,
     karaokeBallPosition,
     createKaraokeTrack,
+    parseCaptionTrack,
+    timedIndexAt,
     defaultAnchorY,
     clampAutoAnchorYFor,
     createDeliveryDetector,
@@ -1061,6 +1421,21 @@
     SETTINGS_SCHEMA,
     sanitizeSettings,
     migrateSettings,
+    isPreTextSizeSettings,
+    wordSizePxFor,
+    videoSizeBasis,
+    formatWordSize,
+    clampBoxToVideo,
+    readerBoxWidth,
+    boxWidthPctFor,
+    resizeBoxEdge,
+    BOX_WIDTH_MIN_PCT,
+    BOX_WIDTH_MAX_PCT,
+    BOX_MIN_PX,
+    BOX_FIT_BASE_EM,
+    WORD_SIZE_REFERENCE_HEIGHT,
+    WORD_SIZE_MIN_PX,
+    WORD_SIZE_MAX_PX,
     sanitizePosition,
     createDiagnosticsLog,
     SYLLABLES_PER_WORD,
@@ -1080,7 +1455,12 @@
     speechWeights,
     unitsPerSecondToWpm,
     wpmToUnitsPerSecond,
-    createBlockTimeline
+    createBlockTimeline,
+    speakerMark,
+    createSpeakerTracker,
+    dialogueDashesToMarks,
+    glueSpeakerMarks,
+    isLyricLine
   };
 
   root.FoveaEngine = api;
