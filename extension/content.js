@@ -36,6 +36,8 @@
     wordOpacity: 100,
     shadowStrength: 78,
     wordSizePct: 6,                    // v1.10: % of the video box (v1.9: wordSize 42 px)
+    boxSize: 'auto',                   // v1.11: reader box: auto (fit the words) | custom
+    boxWidthPct: 40,                   // v1.11: custom reader box width, % of the video's width
     captionBufferMs: 0,                // v1.8: 0 ms (v1.7 50, v1.6 150), the owner's choice
     blockDelayMs: 0,                   // v1.8: 0 ms (v1.7 50)
     wordHoldMs: 50,                    // v1.7: each word stays at least this long before the next replaces it
@@ -129,6 +131,9 @@
     readerAnchor: null,
     autoAnchorFromCaptions: false,
     drag: null,
+    boxResizing: false,                // v1.11: the resize-box mode is on
+    boxResize: null,                   // v1.11: a resize handle being dragged
+    boxFit: { em: 0, at: 0 },          // v1.11: widest recent word (em), for "Fit the words"
     playerResizeObserver: null,
     wordSize: 42,                      // v1.10: the pixel size in use now, worked out from wordSizePct
     sizeApplied: false,
@@ -499,8 +504,8 @@
            automatic timing switch). Positioned above the reader so it never
            moves the reading line. */
         .toast {
-          position:absolute; bottom:calc(100% + 6px); left:50%; transform:translateX(-50%); z-index:2;
-          display:flex; align-items:center; gap:10px; width:max-content; max-width:min(92vw,560px);
+          position:absolute; bottom:calc(100% + 6px); left:50%; transform:translateX(-50%); translate:var(--shift,0px) 0; z-index:2;
+          display:flex; align-items:center; gap:10px; width:max-content; max-width:min(92vw,560px,var(--video-width,100vw));
           padding:5px 5px 5px 14px; border-radius:999px; border:1px solid var(--ui-line);
           background:var(--ui-surface); color:var(--ui-text); font-size:13px; font-weight:600; line-height:18px;
           text-align:left; pointer-events:auto; box-shadow:0 6px 20px rgba(0,0,0,.35);
@@ -522,7 +527,8 @@
         .toast .text-button { min-height:28px; padding:4px 12px; }
         /* Status: hidden until hover; notices appear as a small glass chip. */
         .status {
-          pointer-events:none; width:fit-content; max-width:100%; min-height:20px; margin:0 auto 6px; padding:2px 10px;
+          pointer-events:none; width:max-content; max-width:min(92vw,560px,var(--video-width,100vw)); min-height:20px; margin:0 0 6px; padding:2px 10px;
+          position:relative; left:50%; translate:calc(-50% + var(--shift,0px)) 0;
           border-radius:999px; color:var(--ui-muted); font-size:11px; line-height:16px; letter-spacing:.01em;
           opacity:0; transition:opacity .16s ease; text-shadow:0 1px 3px rgba(0,0,0,.9);
         }
@@ -543,6 +549,33 @@
         .panel:hover .ghost-window { background:rgba(0,0,0,.08); }
         .ghost-window::after { content:""; position:absolute; top:100%; left:0; width:100%; height:18px; }
         .panel.dragging .ghost-window { cursor:grabbing; }
+        /* v1.11 resize-box mode: a dashed frame with handles on the sides
+           (width) and corners (width and text size), and a bar under it. */
+        .box-frame { display:none; position:absolute; inset:-5px; border:2px dashed rgba(255,255,255,.9); border-radius:16px; pointer-events:none; box-shadow:0 0 0 1px rgba(0,0,0,.55), inset 0 0 0 1px rgba(0,0,0,.55); }
+        .panel.box-resizing .box-frame { display:block; }
+        .panel.box-resizing .ghost-window { background:rgba(0,0,0,.28); }
+        .panel.box-resizing .control-dock, .panel.box-resizing .status { display:none; }
+        .box-handle { position:absolute; width:16px; height:16px; margin:0; padding:0; border:2px solid #111; border-radius:50%; background:#fff; pointer-events:auto; touch-action:none; box-shadow:0 0 0 2px var(--orp-color); }
+        .box-handle[data-edge="w"], .box-handle[data-edge="e"] { top:50%; width:12px; height:34px; margin-top:-17px; border-radius:6px; cursor:ew-resize; }
+        .box-handle[data-edge="w"] { left:-8px; }
+        .box-handle[data-edge="e"] { right:-8px; }
+        .box-handle[data-edge="nw"] { left:-9px; top:-9px; cursor:nwse-resize; }
+        .box-handle[data-edge="ne"] { right:-9px; top:-9px; cursor:nesw-resize; }
+        .box-handle[data-edge="sw"] { left:-9px; bottom:-9px; cursor:nesw-resize; }
+        .box-handle[data-edge="se"] { right:-9px; bottom:-9px; cursor:nwse-resize; }
+        .resize-bar {
+          position:absolute; top:calc(100% + 16px); left:50%; transform:translateX(-50%); translate:var(--shift,0px) 0; z-index:3;
+          display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; width:max-content; max-width:min(92vw,560px,var(--video-width,100vw));
+          padding:6px 6px 6px 14px; border-radius:18px; border:1px solid var(--ui-line);
+          background:var(--ui-surface); color:var(--ui-text); font-size:12px; font-weight:600; line-height:17px;
+          text-align:left; pointer-events:auto; box-shadow:0 6px 20px rgba(0,0,0,.35);
+          -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px);
+        }
+        .resize-bar[hidden] { display:none; }
+        .resize-bar .text-button { min-height:28px; padding:4px 12px; }
+        .resize-bar .resize-done { background:var(--orp-color); border-color:var(--orp-color); color:var(--orp-contrast,#111); }
+        .resize-bar .resize-fit[aria-pressed="true"] { box-shadow:inset 0 0 0 1px var(--orp-color); }
+        .resize-size { color:var(--ui-muted); font-variant-numeric:tabular-nums; }
         .ghost-word {
           min-width:0; overflow:hidden; color:var(--foreground); font-size:max(11px,calc(var(--word-size) * .45)); font-weight:600;
           line-height:1.25; white-space:nowrap; text-overflow:ellipsis; text-shadow:0 2px 5px rgba(0,0,0,.92);
@@ -788,8 +821,9 @@
 
         /* Control dock: one glass pill of icon buttons, shown on hover/focus. */
         .control-dock {
-          position:relative; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:2px;
-          width:fit-content; max-width:100%; margin:4px auto 0; padding:4px;
+          position:relative; left:50%; translate:calc(-50% + var(--shift,0px)) 0;
+          display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:2px;
+          width:max-content; max-width:var(--video-width,100%); margin:4px 0 0; padding:4px;
           border:1px solid var(--ui-line); border-radius:999px; background:var(--ui-surface);
           -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
           box-shadow:0 6px 20px rgba(0,0,0,.35); color:var(--ui-text); font-size:12px;
@@ -838,7 +872,7 @@
         /* Settings sheet: opens above (or below) the reading line, so the
            reader itself never moves when settings open. */
         .settings {
-          position:absolute; left:50%; transform:translateX(-50%); width:min(600px,96vw);
+          position:absolute; left:50%; transform:translateX(-50%); translate:var(--shift,0px) 0; width:min(600px,96vw);
           max-height:min(70vh,600px); overflow:auto; overscroll-behavior:contain; pointer-events:auto;
           display:flex; flex-direction:column; gap:10px; padding:14px 16px 12px;
           border:1px solid var(--ui-line); border-radius:var(--ui-radius); background:var(--ui-surface-strong);
@@ -850,7 +884,7 @@
         .settings[hidden] { display:none; }
         /* v1.3: dragged settings float in the window, independent of the
            reader, so they stay usable while scrolled down to the comments. */
-        .settings[data-placement="floating"] { position:fixed; transform:none; bottom:auto; }
+        .settings[data-placement="floating"] { position:fixed; transform:none; translate:none; bottom:auto; }
         .settings-head { display:flex; align-items:center; justify-content:space-between; gap:12px; cursor:grab; touch-action:none; user-select:none; }
         .settings.dragging .settings-head { cursor:grabbing; }
         .settings-head-actions { display:flex; align-items:center; gap:2px; }
@@ -948,6 +982,11 @@
           </div>
           <span class="ghost-word near right" data-slot="3"></span>
           <span class="ghost-word far right" data-slot="4"></span>
+          <div class="box-frame" aria-hidden="true">
+            <span class="box-handle" data-edge="w"></span><span class="box-handle" data-edge="e"></span>
+            <span class="box-handle" data-edge="nw"></span><span class="box-handle" data-edge="ne"></span>
+            <span class="box-handle" data-edge="sw"></span><span class="box-handle" data-edge="se"></span>
+          </div>
         </div>
         <div class="experiment-preview" hidden aria-label="Optional native timed-cue diagnostic">
           <div class="experiment-lane" data-experiment-lane="timed" hidden>
@@ -1001,6 +1040,12 @@
             </div>
           </span>
         </div>
+        <div class="resize-bar" role="group" aria-label="Resize the reader box" hidden>
+          <span class="resize-text">Drag the sides to resize. Corners also change the text size.</span>
+          <span class="resize-size" aria-live="polite"></span>
+          <button class="text-button resize-fit" type="button" aria-pressed="false" title="Keep the box just wide enough for the words (default)">Fit the words</button>
+          <button class="text-button resize-done" type="button">Done</button>
+        </div>
         <div class="settings" hidden role="region" aria-label="Fovea settings" data-placement="above">
           <div class="settings-head">
             <h2 class="settings-title">
@@ -1044,6 +1089,24 @@
               <span class="setting-row size-presets"><button class="text-button size-default" type="button">Default (6%)</button><button class="text-button size-large" type="button" aria-pressed="false">Large print (10%)</button></span>
               <span class="size-help" id="fovea-word-size-help">Grows and shrinks with the video, in a window, theatre mode or full screen. Or hold Ctrl and scroll over the captions.</span>
             </label>
+            <details class="fine-tune wide box-settings">
+              <summary>Reader box size</summary>
+              <div class="fine-tune-body">
+                <label class="setting" for="fovea-box-size">
+                  <span>Box width</span>
+                  <select id="fovea-box-size">
+                    <option value="auto" selected>Fit the words (default)</option>
+                    <option value="custom">Custom width</option>
+                  </select>
+                </label>
+                <label class="setting" for="fovea-box-width">
+                  <span>Custom width (% of video)</span>
+                  <span class="setting-row"><input id="fovea-box-width" type="range" min="10" max="100" step="1" value="40"><span class="value box-width-value">40%</span></span>
+                </label>
+                <span class="setting-row wide"><button class="text-button box-resize" type="button">Resize the box on the video</button></span>
+                <p class="font-help">Fit the words keeps the box just wide enough for the words, and wider for a long word, so you can drag the captions left or right as well as up and down. A custom width is a share of the video's width, so it grows and shrinks with the player. The box always stays inside the video.</p>
+              </div>
+            </details>
             <label class="setting" for="fovea-shadow-strength">
               <span>Outline and shadow</span>
               <span class="setting-row"><input id="fovea-shadow-strength" type="range" min="0" max="100" step="5" value="78"><span class="value shadow-strength-value">78%</span></span>
@@ -1373,6 +1436,16 @@
       resetSettings: shadow.querySelector('.settings-reset'),
       sizeDefault: shadow.querySelector('.size-default'),
       sizeLarge: shadow.querySelector('.size-large'),
+      boxSize: shadow.querySelector('#fovea-box-size'),
+      boxWidth: shadow.querySelector('#fovea-box-width'),
+      boxWidthValue: shadow.querySelector('.box-width-value'),
+      boxResize: shadow.querySelector('.box-resize'),
+      boxHandles: Array.from(shadow.querySelectorAll('.box-handle')),
+      resizeBar: shadow.querySelector('.resize-bar'),
+      resizeSize: shadow.querySelector('.resize-size'),
+      resizeFit: shadow.querySelector('.resize-fit'),
+      resizeDone: shadow.querySelector('.resize-done'),
+      controlDock: shadow.querySelector('.control-dock'),
       expPreview: shadow.querySelector('.experiment-preview'),
       expTimedLane: shadow.querySelector('[data-experiment-lane="timed"]'),
       expTimedWords: shadow.querySelector('[data-experiment-lane="timed"] .experiment-words'),
@@ -1405,6 +1478,24 @@
     state.ui.panel.addEventListener('wheel', resizeWithWheel, { passive:false });
     state.ui.sizeDefault.addEventListener('click', () => setWordSizePct(DEFAULTS.wordSizePct));
     state.ui.sizeLarge.addEventListener('click', () => setWordSizePct(LARGE_PRINT_PCT));
+    // v1.11: reader box size (Settings > Look > Reader box size).
+    state.ui.boxSize.addEventListener('change', (event) => setBoxSize(event.currentTarget.value === 'custom' ? 'custom' : 'auto'));
+    state.ui.boxWidth.addEventListener('input', (event) => setBoxWidthPct(Number(event.currentTarget.value)));
+    state.ui.boxResize.addEventListener('click', () => {
+      setSettingsOpen(false);
+      enterBoxResize();
+    });
+    state.ui.resizeFit.addEventListener('click', () => setBoxSize('auto'));
+    state.ui.resizeDone.addEventListener('click', () => exitBoxResize(true));
+    state.ui.resizeBar.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); exitBoxResize(true); }
+    });
+    for (const handle of state.ui.boxHandles) {
+      handle.addEventListener('pointerdown', beginBoxResize);
+      handle.addEventListener('pointermove', moveBoxResize);
+      handle.addEventListener('pointerup', endBoxResize);
+      handle.addEventListener('pointercancel', endBoxResize);
+    }
     state.ui.ghostWindow.addEventListener('pointermove', movePanelDrag);
     state.ui.ghostWindow.addEventListener('pointerup', endPanelDrag);
     state.ui.ghostWindow.addEventListener('pointercancel', endPanelDrag);
@@ -1712,6 +1803,7 @@
     // v1.1: these two controls were never synced from state in v1.0 (harmless
     // until settings were saved).
     state.ui.wordSize.value = String(state.wordSizePct);
+    syncBoxControls();
     state.ui.blockLearn.checked = state.blockLearn;
     state.ui.blockFitLong.checked = state.blockFitLong;
     state.ui.pauseStyle.value = state.pauseMarkerStyle;
@@ -1858,6 +1950,7 @@
     state.ui.suggest.dataset.kind = kind;
     state.ui.suggestText.textContent = message;
     state.ui.suggest.hidden = false;
+    keepSatellitesInVideo();
     diag('suggest', { kind });
     if (state.suggestTimer) clearTimeout(state.suggestTimer);
     state.suggestTimer = window.setTimeout(() => hideSuggestion(), 12000);
@@ -2146,7 +2239,10 @@
   }
 
   function setStatus(message) {
-    if (state.ui) state.ui.status.textContent = message;
+    if (!state.ui) return;
+    if (state.ui.status.textContent === message) return;
+    state.ui.status.textContent = message;
+    keepSatellitesInVideo(['status']);
   }
 
   function autoLabel() {
@@ -2247,6 +2343,10 @@
     ui.settings.dataset.placement = placement;
     const room = Math.max(180, placement === 'above' ? above : below);
     ui.settings.style.maxHeight = `${Math.round(Math.min(room, 600))}px`;
+    // v1.11: the reader can sit to one side now, so keep the sheet in the tab.
+    const width = ui.settings.offsetWidth;
+    const centre = panelRect.left - hostRect.left + panelRect.width / 2;
+    ui.settings.style.setProperty('--shift', `${Math.round(shiftToFit(centre, width, 8, hostRect.width - 8))}px`);
   }
 
   // ---------------------------------------------------------------------------
@@ -2329,6 +2429,7 @@
     state.ui.toastText.textContent = message;
     state.ui.toastUndo.hidden = !withUndo;
     state.ui.toast.hidden = false;
+    keepSatellitesInVideo();
     if (state.toastTimer) clearTimeout(state.toastTimer);
     state.toastTimer = window.setTimeout(hideToast, 8000);
   }
@@ -2489,10 +2590,12 @@
     if (!state.ui) return;
     state.ui.status.textContent = message;
     state.ui.status.classList.add('notice');
+    keepSatellitesInVideo(['status']);
   }
 
   function clearNotice() {
     state.ui?.status.classList.remove('notice');
+    keepSatellitesInVideo(['status']);
   }
 
   function explainCaptionState() {
@@ -2600,6 +2703,7 @@
     state.player?.classList.remove('fovea-hide-native-captions');
     restoreCaptionsIfWeChangedThem();
     clearNotice();
+    exitBoxResize(false);
     state.ui.panel.hidden = true;
     syncToggleControls();
     stopExperimentalLoop();
@@ -4003,10 +4107,9 @@
     if (!state.ui?.toggle || !state.player || !state.host) return;
     const playerRect = state.player.getBoundingClientRect();
     const hostRect = getOverlayRect();
-    const widthFactor = window.innerWidth <= 650 ? 0.98 : 0.96;
-    // Keep the reader's original scaling relative to the player dimensions.
-    // v1.10: no 940 px cap, so the reader grows with the video in full screen.
-    state.ui.panel.style.width = `${Math.max(0, playerRect.width * widthFactor)}px`;
+    // v1.11: the reader's width follows the box size setting (fit the words
+    // or a custom share of the video), not always the whole video.
+    applyReaderWidth();
     // v1.3: on Shorts (no control bar) the button sits at the Short's top
     // centre, away from YouTube's own top-corner buttons.
     const pillWidth = state.ui.toggle.offsetWidth || 96;
@@ -4092,12 +4195,286 @@
     const word = state.ui?.currentWord;
     if (!word || !state.ui.before) return;
     word.style.fontSize = '';
-    const available = word.clientWidth;
-    if (!(available > 0)) return;
     // The focus letter is kept centred, so the longer side sets the width.
     const side = Math.max(state.ui.before.scrollWidth, state.ui.after.scrollWidth);
     const natural = side * 2 + state.ui.orp.scrollWidth;
+    // v1.11: "Fit the words" widens the box for a long word (up to the video).
+    // scrollWidth is at least the column's width, so measure the text itself.
+    const textWidth = (el) => {
+      if (!el.firstChild) return 0;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().width;
+    };
+    const textSide = Math.max(textWidth(state.ui.before), textWidth(state.ui.after));
+    noteWordWidth(state.wordSize > 0 ? (textSide * 2 + textWidth(state.ui.orp)) / state.wordSize : 0);
+    if (applyReaderWidth() && !state.boxResize) applyReaderAnchor();
+    const available = word.clientWidth;
+    if (!(available > 0)) return;
     if (natural > available + 1) word.style.fontSize = `calc(var(--word-size) * ${Math.max(0.4, available / natural).toFixed(3)})`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.11 reader box. By default the box fits the words (wide enough for a
+  // word of about ten letters, wider for a long word), so the captions can be
+  // dragged left and right as well as up and down. Settings > Look > Reader
+  // box size offers a custom width (a share of the video's width, so it
+  // scales with the player) and a resize mode with handles on the video.
+  // ---------------------------------------------------------------------------
+  /** A long word keeps the box wide for this long, so it does not flicker. */
+  const BOX_FIT_HOLD_MS = 2000;
+  const READER_LABEL = 'Reading display. Drag to move the reader. Use arrow keys to reposition, Shift plus arrow for larger moves, or Home to reset. Hover or focus to reveal controls.';
+  const RESIZE_LABEL = 'Resizing the reader box. Left and Right arrows make it narrower or wider, Up and Down change the text size, Home fits the words. Drag to move it. Press Enter or Escape when done.';
+
+  /** Remember the widest recent word (in em), and let the box narrow again after a pause. */
+  function noteWordWidth(em) {
+    if (!Number.isFinite(em) || em < 0) return;
+    const fit = state.boxFit;
+    const now = performance.now();
+    if (em >= fit.em || now - fit.at > BOX_FIT_HOLD_MS) {
+      fit.em = em;
+      fit.at = now;
+    }
+  }
+
+  /** Reader width per centre-column width, and the column gaps, for the side-word layout. */
+  function readerSideLayout() {
+    if (state.contextMode === 'off') return { ratio: 1, gaps: 0 };
+    const viewport = window.innerWidth;
+    const gap = viewport <= 650 ? 3 : Math.max(3, Math.min(24, state.wordSize * 0.2));
+    // These match the .ghost-window grid columns (and its narrow-window variants).
+    if (viewport <= 380) return { ratio: 4.5 / 2.5, gaps: 2 * gap };
+    if (viewport <= 650) return { ratio: 6.1 / 2.5, gaps: 4 * gap };
+    return { ratio: 6.7 / 2.7, gaps: 4 * gap };
+  }
+
+  /** Set the reader's width from the box size setting. Returns true if it changed. */
+  function applyReaderWidth() {
+    const panel = state.ui?.panel;
+    if (!panel || !state.player) return false;
+    const rect = state.player.getBoundingClientRect();
+    const side = readerSideLayout();
+    const width = E.readerBoxWidth({
+      boxSize: state.boxSize,
+      boxWidthPct: state.boxWidthPct,
+      videoWidth: rect.width,
+      maxFraction: window.innerWidth <= 650 ? 0.98 : 0.96,
+      wordPx: state.wordSize,
+      wordEm: state.boxFit.em,
+      sideRatio: side.ratio,
+      extraPx: side.gaps + 8,
+      karaoke: karaokeActive()
+    });
+    if (width === null) return false;
+    const value = `${width}px`;
+    if (panel.style.width === value) return false;
+    panel.style.width = value;
+    state.karaoke.needsFit = true;
+    return true;
+  }
+
+  /** How far to move something centred at `centre` (width `width`) to keep it within lo..hi. */
+  function shiftToFit(centre, width, lo, hi) {
+    if (!(width > 0)) return 0;
+    if (hi - lo <= width) return (lo + hi) / 2 - centre;
+    return Math.max(lo + width / 2, Math.min(hi - width / 2, centre)) - centre;
+  }
+
+  /**
+   * v1.11: the status line, control bar, notices and resize bar are centred on
+   * the reader, which can now sit to one side. Slide each one sideways just
+   * enough to stay inside the video (and the settings sheet inside the tab).
+   */
+  function keepSatellitesInVideo(only) {
+    const ui = state.ui;
+    if (!ui?.panel || ui.panel.hidden || !state.player) return;
+    const hostRect = getOverlayRect();
+    const panelRect = ui.panel.getBoundingClientRect();
+    const playerRect = state.player.getBoundingClientRect();
+    let lo = 4;
+    let hi = hostRect.width - 4;
+    if (playerRect.width > 0) {
+      const vLo = Math.max(lo, playerRect.left - hostRect.left + 4);
+      const vHi = Math.min(hi, playerRect.right - hostRect.left - 4);
+      if (vHi > vLo) { lo = vLo; hi = vHi; }
+    }
+    ui.panel.style.setProperty('--video-width', `${Math.round(Math.max(120, hi - lo))}px`);
+    const centre = panelRect.left - hostRect.left + panelRect.width / 2;
+    const items = { status: ui.status, dock: ui.controlDock, toast: ui.toast, suggest: ui.suggest, resize: ui.resizeBar };
+    for (const [name, el] of Object.entries(items)) {
+      if (!el || (only && !only.includes(name))) continue;
+      if (el.hidden) continue;
+      el.style.setProperty('--shift', `${Math.round(shiftToFit(centre, el.offsetWidth, lo, hi))}px`);
+    }
+    if (!only && ui.settings && !ui.settings.hidden && ui.settings.dataset.placement !== 'floating') {
+      ui.settings.style.setProperty('--shift', `${Math.round(shiftToFit(centre, ui.settings.offsetWidth, 8, hostRect.width - 8))}px`);
+    }
+  }
+
+  function formatBoxPct(pct) {
+    const value = Math.round(Number(pct) * 10) / 10;
+    return `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
+  }
+
+  function syncBoxControls() {
+    const ui = state.ui;
+    if (!ui?.boxSize) return;
+    ui.boxSize.value = state.boxSize;
+    ui.boxWidth.value = String(Math.round(state.boxWidthPct));
+    ui.boxWidthValue.textContent = formatBoxPct(Math.round(state.boxWidthPct));
+    ui.boxWidth.setAttribute('aria-valuetext', `${formatBoxPct(Math.round(state.boxWidthPct))} of the video's width${state.boxSize === 'auto' ? ', not in use while the box fits the words' : ''}`);
+    ui.resizeFit.setAttribute('aria-pressed', String(state.boxSize === 'auto'));
+    ui.resizeSize.textContent = state.boxSize === 'auto' ? 'Width: fits the words' : `Width: ${formatBoxPct(state.boxWidthPct)} of the video`;
+  }
+
+  /** The box's width now, as a share of the video's width. */
+  function currentBoxPct() {
+    const playerRect = state.player?.getBoundingClientRect();
+    const panelRect = state.ui?.panel?.getBoundingClientRect();
+    if (!playerRect || !panelRect || playerRect.width <= 0) return state.boxWidthPct;
+    return E.boxWidthPctFor(panelRect.width, playerRect.width);
+  }
+
+  function refreshReaderBox() {
+    fitCurrentWord();
+    applyReaderAnchor();
+    keepSatellitesInVideo();
+  }
+
+  /** "Fit the words" (auto) or a custom width. */
+  function setBoxSize(size) {
+    state.boxSize = size === 'custom' ? 'custom' : 'auto';
+    syncBoxControls();
+    refreshReaderBox();
+    savePreferencesSoon();
+    setStatus(state.boxSize === 'auto'
+      ? 'The reader box fits the words.'
+      : `The reader box is ${formatBoxPct(state.boxWidthPct)} of the video's width.`);
+  }
+
+  /** A custom width, % of the video's width. The box keeps its centre. */
+  function setBoxWidthPct(pct) {
+    state.boxWidthPct = E.sanitizeSettings({ boxWidthPct: pct }, { boxWidthPct: DEFAULTS.boxWidthPct }).boxWidthPct;
+    state.boxSize = 'custom';
+    syncBoxControls();
+    refreshReaderBox();
+    savePreferencesSoon();
+  }
+
+  function enterBoxResize() {
+    const ui = state.ui;
+    if (!ui || ui.panel.hidden) return;
+    state.boxResizing = true;
+    ui.panel.classList.add('box-resizing');
+    ui.resizeBar.hidden = false;
+    ui.ghostWindow.setAttribute('aria-label', RESIZE_LABEL);
+    syncBoxControls();
+    keepSatellitesInVideo();
+    ui.ghostWindow.focus({ preventScroll: true });
+  }
+
+  function exitBoxResize(announce) {
+    if (!state.boxResizing) return;
+    state.boxResizing = false;
+    state.boxResize = null;
+    const ui = state.ui;
+    if (!ui) return;
+    ui.panel.classList.remove('box-resizing');
+    ui.resizeBar.hidden = true;
+    ui.ghostWindow.setAttribute('aria-label', READER_LABEL);
+    keepSatellitesInVideo();
+    if (announce) {
+      setStatus(state.boxSize === 'auto'
+        ? 'Reader box saved: it fits the words.'
+        : `Reader box saved: ${formatBoxPct(state.boxWidthPct)} of the video's width.`);
+      ui.ghostWindow.focus({ preventScroll: true });
+    }
+  }
+
+  function beginBoxResize(event) {
+    if (event.button !== 0 || !state.boxResizing || !state.ui || !state.player) return;
+    // Keep the reader's own drag (move) out of it.
+    event.stopPropagation();
+    event.preventDefault();
+    const hostRect = getOverlayRect();
+    const panelRect = state.ui.panel.getBoundingClientRect();
+    const rowRect = state.ui.ghostWindow.getBoundingClientRect();
+    state.boxResize = {
+      pointerId: event.pointerId,
+      edge: event.currentTarget.dataset.edge,
+      handle: event.currentTarget,
+      startX: event.clientX,
+      startY: event.clientY,
+      startLeft: panelRect.left - hostRect.left,
+      startWidth: panelRect.width,
+      startPct: state.wordSizePct,
+      rowHeight: Math.max(1, rowRect.height),
+      rowCentre: rowRect.top - hostRect.top + rowRect.height / 2
+    };
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch (_) { /* synthetic events */ }
+  }
+
+  function moveBoxResize(event) {
+    const r = state.boxResize;
+    if (!r || event.pointerId !== r.pointerId || !state.ui || !state.player) return;
+    event.preventDefault();
+    const dx = event.clientX - r.startX;
+    const dy = event.clientY - r.startY;
+    // Corners also change the text size: the box is one line of text tall.
+    if (r.edge.length === 2) {
+      const sign = r.edge[0] === 's' ? 1 : -1;
+      const ratio = Math.max(0.1, (r.rowHeight + 2 * sign * dy) / r.rowHeight);
+      const pct = Math.round(r.startPct * ratio * 2) / 2;
+      if (pct !== state.wordSizePct) setWordSizePct(pct);
+    }
+    const hostRect = getOverlayRect();
+    const playerRect = state.player.getBoundingClientRect();
+    if (playerRect.width <= 0) return;
+    const horizontal = r.edge.includes('w') ? 'w' : 'e';
+    const video = { left: playerRect.left - hostRect.left, width: playerRect.width };
+    const box = E.resizeBoxEdge(horizontal, r.startLeft, r.startWidth, dx, video, E.BOX_MIN_PX);
+    state.boxSize = 'custom';
+    state.boxWidthPct = E.boxWidthPctFor(box.width, playerRect.width);
+    applyReaderWidth();
+    const width = state.ui.panel.getBoundingClientRect().width;
+    const left = horizontal === 'w' ? r.startLeft + r.startWidth - width : r.startLeft;
+    commitManualPanelPosition(left, r.rowCentre - getReaderRowCentreOffset());
+    fitCurrentWord();
+    syncBoxControls();
+    savePreferencesSoon();
+  }
+
+  function endBoxResize(event) {
+    const r = state.boxResize;
+    if (!r || (event.pointerId !== undefined && event.pointerId !== r.pointerId)) return;
+    try { r.handle.releasePointerCapture(r.pointerId); } catch (_) { /* already released */ }
+    state.boxResize = null;
+    keepSatellitesInVideo();
+  }
+
+  function resizeBoxWithKeyboard(event) {
+    const key = event.key;
+    if (key === 'Escape' || key === 'Enter') {
+      event.preventDefault();
+      exitBoxResize(true);
+      return;
+    }
+    if (key === 'Home') {
+      event.preventDefault();
+      setBoxSize('auto');
+      return;
+    }
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      event.preventDefault();
+      const base = state.boxSize === 'custom' ? state.boxWidthPct : currentBoxPct();
+      const step = event.shiftKey ? 10 : 2;
+      setBoxWidthPct(base + (key === 'ArrowRight' ? step : -step));
+      return;
+    }
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      event.preventDefault();
+      setWordSizePct(state.wordSizePct + (key === 'ArrowUp' ? 0.5 : -0.5));
+    }
   }
 
   /** v1.10: the reader stays inside the video box (not just the tab). */
@@ -4113,6 +4490,7 @@
 
   function applyReaderAnchor() {
     if (!state.ui?.panel || state.ui.panel.hidden || !state.player || !state.host) return;
+    applyReaderWidth();
     ensureAutoReaderAnchor(false);
     const anchor = state.readerAnchor || state.autoReaderAnchor || { x: 0.5, y: 0.74 };
     const playerRect = state.player.getBoundingClientRect();
@@ -4139,6 +4517,7 @@
     state.ui.panel.style.top = `${position.top}px`;
     state.ui.panel.style.bottom = 'auto';
     state.ui.panel.style.visibility = '';
+    keepSatellitesInVideo();
     syncNegativeHighlight();
   }
 
@@ -4188,6 +4567,7 @@
     state.ui.panel.style.top = `${position.top}px`;
     state.ui.panel.style.bottom = 'auto';
     state.ui.panel.style.transform = 'none';
+    keepSatellitesInVideo();
     syncNegativeHighlight();
     if (state.readerAnchor) {
       state.savedAnchor = { ...state.readerAnchor };
@@ -4205,6 +4585,7 @@
       startY: event.clientY,
       startLeft: panelRect.left - hostRect.left,
       startTop: panelRect.top - hostRect.top,
+      startWidth: panelRect.width,
       moved: false
     };
     state.ui.ghostWindow.setPointerCapture?.(event.pointerId);
@@ -4219,7 +4600,10 @@
     if (!state.drag.moved && Math.hypot(deltaX, deltaY) < 4) return;
     state.drag.moved = true;
     state.ui.panel.classList.add('dragging');
-    commitManualPanelPosition(state.drag.startLeft + deltaX, state.drag.startTop + deltaY);
+    // v1.11: the box can change width as words change ("Fit the words"), so
+    // the drag follows the box's centre, not its left edge.
+    const widthChange = state.ui.panel.getBoundingClientRect().width - state.drag.startWidth;
+    commitManualPanelPosition(state.drag.startLeft + deltaX - widthChange / 2, state.drag.startTop + deltaY);
     event.preventDefault();
   }
 
@@ -4237,6 +4621,10 @@
   }
 
   function movePanelWithKeyboard(event) {
+    if (state.boxResizing) {
+      resizeBoxWithKeyboard(event);
+      return;
+    }
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(event.key)) return;
     event.preventDefault();
     if (event.key === 'Home') {
@@ -4761,6 +5149,9 @@
     state.readerAnchor = null;
     state.autoAnchorFromCaptions = false;
     state.drag = null;
+    state.boxResizing = false;
+    state.boxResize = null;
+    state.boxFit = { em: 0, at: 0 };
     state.ui = null;
   }
 

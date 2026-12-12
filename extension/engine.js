@@ -615,6 +615,9 @@
     shadowStrength: { type: 'number', min: 0, max: 100, step: 5 },
     // v1.10: text size is a percentage of the video box (was wordSize, 26-72 px).
     wordSizePct: { type: 'number', min: 2, max: 15, step: 0.5 },
+    // v1.11: the reader box. 'auto' fits the words; 'custom' is a share of the video's width.
+    boxSize: { type: 'enum', values: ['auto', 'custom'] },
+    boxWidthPct: { type: 'number', min: 10, max: 100, step: 0.1 },
     captionBufferMs: { type: 'number', min: 0, max: 600, step: 25 },
     blockDelayMs: { type: 'number', min: 0, max: 600, step: 25 },
     blockBaselineWpm: { type: 'number', min: 120, max: 360, step: 10 },
@@ -801,6 +804,93 @@
       return Math.max(lo, Math.min(hi - size, value));
     };
     return { left: fit(left, minX, maxX, boxWidth), top: fit(top, minY, maxY, boxHeight) };
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.11 reader box width
+  // ---------------------------------------------------------------------------
+
+  /** A custom box is between these shares of the video's width. */
+  const BOX_WIDTH_MIN_PCT = 10;
+  const BOX_WIDTH_MAX_PCT = 100;
+  /** Never narrower than this (or the video, if the video is narrower). */
+  const BOX_MIN_PX = 80;
+  /**
+   * "Fit the words": the reading column is at least this many times the text
+   * size wide (room for a word of about ten letters with its focus letter
+   * centred). Longer words widen the box instead of shrinking.
+   */
+  const BOX_FIT_BASE_EM = 8;
+  /** Extra room around the word, in em (the caption box padding and outline). */
+  const BOX_FIT_PAD_EM = 0.8;
+  /** Karaoke shows whole lyric lines, so "Fit the words" uses this share of the video. */
+  const BOX_KARAOKE_FRACTION = 0.8;
+
+  /**
+   * The reader box's width in px for the current video and text.
+   *   boxSize       'auto' (fit the words) or 'custom'
+   *   boxWidthPct   the custom width, % of the video's width
+   *   videoWidth    the video box's width in px
+   *   maxFraction   the widest "Fit the words" box, as a share of the video (0.96)
+   *   wordPx        the text size in px
+   *   wordEm        the current word's natural width in em (0 for none)
+   *   sideRatio     reader width per centre-column width (1 with side words off)
+   *   extraPx       fixed extra width (column gaps and the panel's padding)
+   *   karaoke       true when a karaoke style is showing
+   * Returns null when the video has no width yet.
+   */
+  function readerBoxWidth(o) {
+    const opts = o || {};
+    const vw = Number(opts.videoWidth);
+    if (!Number.isFinite(vw) || vw <= 0) return null;
+    const floor = Math.min(BOX_MIN_PX, vw);
+    if (opts.boxSize === 'custom') {
+      const pct = Number.isFinite(Number(opts.boxWidthPct)) ? Number(opts.boxWidthPct) : 50;
+      const clampedPct = Math.min(BOX_WIDTH_MAX_PCT, Math.max(BOX_WIDTH_MIN_PCT, pct));
+      return Math.round(Math.max(floor, Math.min(vw, (clampedPct / 100) * vw)) * 10) / 10;
+    }
+    const fraction = Number(opts.maxFraction) > 0 && Number(opts.maxFraction) <= 1 ? Number(opts.maxFraction) : 0.96;
+    const maxW = Math.max(floor, vw * fraction);
+    if (opts.karaoke) return Math.round(Math.max(floor, Math.min(maxW, vw * BOX_KARAOKE_FRACTION)) * 10) / 10;
+    const px = Number(opts.wordPx) > 0 ? Number(opts.wordPx) : 42;
+    const em = Number(opts.wordEm) > 0 ? Number(opts.wordEm) + BOX_FIT_PAD_EM : 0;
+    const column = Math.max(BOX_FIT_BASE_EM, em) * px;
+    const ratio = Number(opts.sideRatio) >= 1 ? Number(opts.sideRatio) : 1;
+    const extra = Number(opts.extraPx) > 0 ? Number(opts.extraPx) : 0;
+    return Math.round(Math.max(floor, Math.min(maxW, column * ratio + extra)) * 10) / 10;
+  }
+
+  /** A box width in px as a custom width (% of the video's width, 10-100, 0.1 steps). */
+  function boxWidthPctFor(px, videoWidth) {
+    const vw = Number(videoWidth);
+    const w = Number(px);
+    if (!Number.isFinite(vw) || vw <= 0 || !Number.isFinite(w)) return 50;
+    const pct = Math.min(BOX_WIDTH_MAX_PCT, Math.max(BOX_WIDTH_MIN_PCT, (w / vw) * 100));
+    return Math.round(pct * 10) / 10;
+  }
+
+  /**
+   * Resize the box by dragging one side edge. The opposite edge stays put; the
+   * dragged edge stops at the video's edge and the box never gets narrower
+   * than minWidth. edge is 'e' (right) or 'w' (left); left/width/dx are px in
+   * the same coordinates as video.left. Returns { left, width }.
+   */
+  function resizeBoxEdge(edge, startLeft, startWidth, dx, video, minWidth) {
+    const left0 = Number(startLeft) || 0;
+    const width0 = Math.max(0, Number(startWidth) || 0);
+    const d = Number(dx) || 0;
+    const vLeft = Number(video?.left) || 0;
+    const vWidth = Math.max(0, Number(video?.width) || 0);
+    const min = Math.min(Math.max(1, Number(minWidth) || BOX_MIN_PX), vWidth || Infinity);
+    if (edge === 'w') {
+      const right = left0 + width0;
+      const room = vWidth ? right - vLeft : Infinity;
+      const width = Math.max(min, Math.min(room, width0 - d));
+      return { left: right - width, width };
+    }
+    const room = vWidth ? vLeft + vWidth - left0 : Infinity;
+    const width = Math.max(min, Math.min(room, width0 + d));
+    return { left: left0, width };
   }
 
   /** Validate a stored reader position ({ x, y } proportional to the player). */
@@ -1336,6 +1426,13 @@
     videoSizeBasis,
     formatWordSize,
     clampBoxToVideo,
+    readerBoxWidth,
+    boxWidthPctFor,
+    resizeBoxEdge,
+    BOX_WIDTH_MIN_PCT,
+    BOX_WIDTH_MAX_PCT,
+    BOX_MIN_PX,
+    BOX_FIT_BASE_EM,
     WORD_SIZE_REFERENCE_HEIGHT,
     WORD_SIZE_MIN_PX,
     WORD_SIZE_MAX_PX,

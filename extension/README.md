@@ -1,4 +1,4 @@
-# Fovea Captions v1.8.0
+# Fovea Captions v1.11.0
 
 Fovea is a Chrome extension that turns YouTube's own closed captions into a calm, one-word-at-a-time reading display. Each word sits in a fixed spot with one highlighted focus letter, so your eyes do not have to scan along a subtitle line. Optional neighbouring words give context.
 
@@ -6,10 +6,10 @@ Fovea is the Claude iteration of the earlier **Rhylo Captions v1.0** prototype. 
 
 ## Install (unpacked, developer mode)
 
-1. Unzip `Fovea_Captions_Chrome_Extension_v1.8.0.zip`.
+1. Unzip `Fovea_Captions_Chrome_Extension_v1.11.0.zip`.
 2. Open `chrome://extensions` and turn on **Developer mode** (top right).
 3. If an older Fovea or Rhylo copy is loaded, turn it off or remove it so two readers do not run at once.
-4. Click **Load unpacked** and choose the `fovea-captions-extension-v1.8` folder (the one containing `manifest.json`).
+4. Click **Load unpacked** and choose the `fovea-captions-extension-v1.11` folder (the one containing `manifest.json`).
 5. Refresh any open YouTube tabs.
 
 To update later, replace the folder and click the reload arrow on the extension's card, then refresh YouTube tabs.
@@ -24,7 +24,7 @@ To update later, replace the folder and click the reload arrow on the extension'
 - If captions are off or the video has none, Fovea says so in plain words above the reader.
 - The reader starts in the lower third of the video, clear of YouTube's controls.
 - Hover over the reader (or Tab to it) to show a small control bar: play/pause, mute, volume, **Reset position** (target icon) and **Settings** (sliders icon). Settings open above the reader without moving it; press Esc to close. Drag the settings header to move them anywhere in the window, for example to keep them open while you scroll down to the comments (the move button and arrow keys do the same; Home or a double-click on the header puts them back).
-- Drag the reader anywhere in the page. Arrow keys move it (Shift for bigger steps); Home resets it.
+- Drag the reader anywhere inside the video: up, down, left or right. Arrow keys move it (Shift for bigger steps); Home resets it. From v1.11 the reader box is only as wide as the words (wider for a long word), so it can sit to one side of the video, out of the way of what you are watching.
 
 ## Settings
 
@@ -66,6 +66,7 @@ Updating from v1.3 or earlier moves your Timing choice to **Automatic** once (un
 - **Caption style** (v1.2): **Bold outline** (default: heavy white words with a black outline and soft shadow, like short-form video captions, with a short "pop" as each word lands), **Caption box** (the word on a dark rounded box, like those apps' auto-captions) or **Classic** (the v1.1 look). **Outline and shadow** sets the outline, shadow and box strength.
 - **Reading font**: Montserrat ExtraBold (default from v1.2), Monospace, or the readability fonts Lexend, Atkinson Hyperlegible, Andika and OpenDyslexic. All are bundled with the extension, so nothing is downloaded. Some readers find the readability fonts easier; none is a guaranteed treatment for dyslexia.
 - **Text size**: 2–15% of the video box (6% default), with a **Large print** (10%) button. It grows and shrinks with the video in a window, theatre mode or full screen, never goes below 14 px, and eases to the new size when the video changes size. Hold **Ctrl and scroll** over the captions to resize in 0.5% steps.
+- **Reader box size** (v1.11, Settings → Look → Reader box size, closed by default): **Fit the words** (default) keeps the box just wide enough for the words, growing for a long word and narrowing again after a pause. **Custom width** is 10–100% of the video's width, so it grows and shrinks with the player. **Resize the box on the video** shows handles: drag a side to change the width (the other side stays put), or a corner to change the width and the text size together. Arrow keys work too (Left/Right width, Up/Down text size, Home fits the words); press Done, Enter or Escape to finish. The box always stays inside the video, and its place is kept relative to the video.
 - **Colour theme**: each theme sets a matching highlight colour, including two colour-blind-safe themes.
 - **Highlight colour**: presets, colour-blind-safe (Okabe–Ito) and high-contrast presets, or any custom colour.
 - **Focus effect** (Settings → Look): coloured underlined letter (default), letter on a solid colour block (text colour picked automatically for the best contrast), and four **photo-negative** effects that invert the video behind them: negative focus letter, focus letter on a negative box, **negative whole word** and **whole word on a negative box** (both new in v1.3; the focus letter keeps a coloured underline). Where blend effects cannot work (Windows high-contrast mode), the solid block is used instead.
@@ -131,7 +132,7 @@ See `PRIVACY.md`. In short: the only permission is `storage`; Fovea runs only on
 
 ## Known limitations
 
-- **v1.5 to v1.8 changes are not yet tested on live YouTube** (the owner confirmed with a probe that the whole caption track arrives at the start of a video) (v1.4 was tried live by the owner). All automated browser testing used a mock YouTube page in headless Chromium (see `TESTING.md`); v1.1 was tried live by the owner.
+- **v1.5 to v1.11 changes are not yet tested on live YouTube** (the owner confirmed with a probe that the whole caption track arrives at the start of a video) (v1.4 was tried live by the owner). All automated browser testing used a mock YouTube page in headless Chromium (see `TESTING.md`); v1.1 was tried live by the owner.
 - YouTube's page structure is undocumented and can change; the selectors live in `adapters/youtube.js`.
 - Block interpolation and pace learning are estimates. Fovea cannot tell a pause inside a phrase from slow speech.
 - Caption corrections are detected with a heuristic: if most words stay in place, changed words are treated as corrections and not re-read.

@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.11.0 — a reader box you can move sideways and resize
+
+From the owner's use: the draggable reader spanned the whole width of the video, so it could only move up and down. Moving the captions to one side, out of the way of what you are watching, was not possible.
+
+### Changed
+
+- **The reader box fits the words.** By default the box is just wide enough for the words (about eight times the text size, room for a word of about ten letters with its focus letter centred). A longer word widens the box instead of shrinking, and the box narrows again two seconds after the long word. With side words on, the box grows around the centre word. Karaoke styles, which show whole lyric lines, use 80% of the video's width.
+- **Drag the captions left and right** as well as up and down. They still start centred, low in the video, and still can't leave the video box. The place is kept as a position relative to the video, so it scales with the player.
+- **The control bar, status line, notices and settings** stay centred on the reader, but slide sideways when the reader is near an edge so they never hang off the video (or, for settings, off the tab). The control bar no longer wraps onto two rows in a narrow box.
+
+### Added
+
+- **Reader box size** in Settings → Look (a closed "Reader box size" section, so it stays out of the way):
+  - **Box width**: Fit the words (default) or Custom width.
+  - **Custom width**: 10–100% of the video's width. Because it is a share of the video, the box grows and shrinks with the player (window, theatre mode, full screen). Words too long for a custom box shrink to fit, as in v1.10.
+  - **Resize the box on the video**: a dashed frame with handles. Drag a side to change the width while the other side stays still; drag a corner to change the width and the text size together, keeping the reading line where it is. The frame stops at the video's edges. A bar under the box shows the width, with **Fit the words** and **Done**. Keyboard: Left/Right arrows make the box narrower or wider (2%, Shift 10%), Up/Down change the text size, Home fits the words, Enter or Escape finishes.
+- The box size is saved with your other settings; **Reset all settings** returns to Fit the words.
+
+### Not changed
+
+Permissions (`storage` only), no network requests of Fovea's own, caption text never stored or uploaded. Settings from v1.10 keep their size and place (the new box setting starts at Fit the words).
+
 ## v1.10.0 — text size follows the video
 
 From the owner's use: captions did not scale with the video, and could sit outside it on the page.
