@@ -613,7 +613,8 @@
     contextOpacity: { type: 'number', min: 20, max: 100, step: 5 },
     wordOpacity: { type: 'number', min: 50, max: 100, step: 5 },
     shadowStrength: { type: 'number', min: 0, max: 100, step: 5 },
-    wordSize: { type: 'number', min: 26, max: 72, step: 2 },
+    // v1.10: text size is a percentage of the video box (was wordSize, 26-72 px).
+    wordSizePct: { type: 'number', min: 2, max: 15, step: 0.5 },
     captionBufferMs: { type: 'number', min: 0, max: 600, step: 25 },
     blockDelayMs: { type: 'number', min: 0, max: 600, step: 25 },
     blockBaselineWpm: { type: 'number', min: 120, max: 360, step: 10 },
@@ -722,7 +723,88 @@
       if (out.captionBufferMs === 50) out.captionBufferMs = 0;
       if (out.blockDelayMs === 50) out.blockDelayMs = 0;
     }
+    // v1.10 (settings with wordSize but no wordSizePct come from v1.9 or
+    // older): the fixed pixel size becomes a percentage of the video box,
+    // matched on a 720 px tall player, so a viewer's size looks the same in
+    // the usual watch-page player and now grows and shrinks with the video.
+    if (has('wordSize') && !has('wordSizePct')) {
+      out = { ...out };
+      const px = Number(out.wordSize);
+      if (Number.isFinite(px)) out.wordSizePct = wordSizePctFromPx(px);
+      delete out.wordSize;
+    }
     return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.10 text size relative to the video box
+  // ---------------------------------------------------------------------------
+
+  /** A v1.9 pixel size is matched on a player this tall (the usual watch page). */
+  const WORD_SIZE_REFERENCE_HEIGHT = 720;
+  /** Never smaller than this, so tiny embeds and mini players stay readable. */
+  const WORD_SIZE_MIN_PX = 14;
+  /** Never larger than this, so very large screens do not fill with one word. */
+  const WORD_SIZE_MAX_PX = 220;
+
+  /** Convert a fixed pixel size to the matching percentage (0.5% steps, 2-15%). */
+  function wordSizePctFromPx(px) {
+    const n = Number(px);
+    if (!Number.isFinite(n) || n <= 0) return 6;
+    const pct = Math.round((n / WORD_SIZE_REFERENCE_HEIGHT) * 100 * 2) / 2;
+    return Math.min(15, Math.max(2, pct));
+  }
+
+  /**
+   * The video box's size basis: its height, or its width when the box is
+   * taller than wide (Shorts), so a portrait video does not get landscape-sized
+   * words. Falls back to the reference height when the box has no size yet.
+   */
+  function videoSizeBasis(width, height) {
+    const w = Number(width);
+    const h = Number(height);
+    const okW = Number.isFinite(w) && w > 0;
+    const okH = Number.isFinite(h) && h > 0;
+    if (okW && okH) return Math.min(w, h);
+    if (okH) return h;
+    return WORD_SIZE_REFERENCE_HEIGHT;
+  }
+
+  /** Pixel size for a percentage of the video box, with a readable floor and a ceiling. */
+  function wordSizePxFor(pct, width, height) {
+    const p = Number.isFinite(Number(pct)) ? Number(pct) : 6;
+    const px = (p / 100) * videoSizeBasis(width, height);
+    return Math.round(Math.min(WORD_SIZE_MAX_PX, Math.max(WORD_SIZE_MIN_PX, px)) * 10) / 10;
+  }
+
+  /** The size label: "6% · ≈ 43 px now". */
+  function formatWordSize(pct, px) {
+    const p = Number(pct);
+    const label = Number.isInteger(p) ? String(p) : p.toFixed(1);
+    return Number.isFinite(Number(px)) ? `${label}% · ≈ ${Math.round(px)} px` : `${label}%`;
+  }
+
+  /**
+   * Keep a box (the reader) inside the video box, which is itself kept inside
+   * the overlay layer (the tab or the fullscreen element). Returns the clamped
+   * left/top in overlay coordinates. When the reader is bigger than the video
+   * it is centred on the video on that axis.
+   */
+  function clampBoxToVideo(left, top, boxWidth, boxHeight, video, layer) {
+    const lw = Math.max(0, Number(layer?.width) || 0);
+    const lh = Math.max(0, Number(layer?.height) || 0);
+    let minX = 0; let maxX = lw; let minY = 0; let maxY = lh;
+    if (video && video.width > 0 && video.height > 0) {
+      minX = Math.max(0, video.left); maxX = Math.min(lw, video.left + video.width);
+      minY = Math.max(0, video.top); maxY = Math.min(lh, video.top + video.height);
+      if (maxX <= minX) { minX = 0; maxX = lw; }
+      if (maxY <= minY) { minY = 0; maxY = lh; }
+    }
+    const fit = (value, lo, hi, size) => {
+      if (hi - lo <= size) return lo + (hi - lo - size) / 2;
+      return Math.max(lo, Math.min(hi - size, value));
+    };
+    return { left: fit(left, minX, maxX, boxWidth), top: fit(top, minY, maxY, boxHeight) };
   }
 
   /** Validate a stored reader position ({ x, y } proportional to the player). */
@@ -1253,6 +1335,14 @@
     SETTINGS_SCHEMA,
     sanitizeSettings,
     migrateSettings,
+    wordSizePctFromPx,
+    wordSizePxFor,
+    videoSizeBasis,
+    formatWordSize,
+    clampBoxToVideo,
+    WORD_SIZE_REFERENCE_HEIGHT,
+    WORD_SIZE_MIN_PX,
+    WORD_SIZE_MAX_PX,
     sanitizePosition,
     createDiagnosticsLog,
     SYLLABLES_PER_WORD,

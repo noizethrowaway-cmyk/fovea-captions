@@ -35,7 +35,7 @@
     contextOpacity: 60,
     wordOpacity: 100,
     shadowStrength: 78,
-    wordSize: 42,
+    wordSizePct: 6,                    // v1.10: % of the video box (v1.9: wordSize 42 px)
     captionBufferMs: 0,                // v1.8: 0 ms (v1.7 50, v1.6 150), the owner's choice
     blockDelayMs: 0,                   // v1.8: 0 ms (v1.7 50)
     wordHoldMs: 50,                    // v1.7: each word stays at least this long before the next replaces it
@@ -130,6 +130,7 @@
     autoAnchorFromCaptions: false,
     drag: null,
     playerResizeObserver: null,
+    wordSize: 42,                      // v1.10: the pixel size in use now, worked out from wordSizePct
     experimental: {
       timedEnabled: false,
       timedFocus: 'current',
@@ -527,7 +528,7 @@
         /* Reading line */
         .ghost-window {
           display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(9ch,2.7fr) minmax(0,1fr) minmax(0,1fr);
-          align-items:center; gap:clamp(3px,.8vw,12px); width:100%; min-height:62px; margin:0 auto 6px;
+          align-items:center; gap:clamp(3px,calc(var(--word-size) * .2),24px); width:100%; min-height:max(36px,calc(var(--word-size) * 1.48)); margin:0 auto 6px;
           position:relative; overflow:visible; cursor:grab; touch-action:none; user-select:none; pointer-events:auto;
           border-radius:14px; transition:background-color .16s ease;
         }
@@ -535,7 +536,7 @@
         .ghost-window::after { content:""; position:absolute; top:100%; left:0; width:100%; height:18px; }
         .panel.dragging .ghost-window { cursor:grabbing; }
         .ghost-word {
-          min-width:0; overflow:hidden; color:var(--foreground); font-size:clamp(11px,1.8vw,20px); font-weight:600;
+          min-width:0; overflow:hidden; color:var(--foreground); font-size:max(11px,calc(var(--word-size) * .45)); font-weight:600;
           line-height:1.25; white-space:nowrap; text-overflow:ellipsis; text-shadow:0 2px 5px rgba(0,0,0,.92);
           padding:.12em .1em;
         }
@@ -908,8 +909,6 @@
         @media (max-width:650px) {
           .panel { width:98vw; padding:0 3px; }
           .ghost-window { grid-template-columns:minmax(0,.8fr) minmax(0,1fr) minmax(7ch,2.5fr) minmax(0,1fr) minmax(0,.8fr); gap:3px; }
-          .current-word { font-size:min(var(--word-size),34px); }
-          .ghost-word { font-size:clamp(9px,2.2vw,14px); }
           .group, .experiment-settings, .mode-settings, .fine-tune-body { grid-template-columns:minmax(0,1fr); }
           .volume-control input[type="range"] { width:56px; }
         }
@@ -1030,8 +1029,9 @@
               </select>
             </label>
             <label class="setting" for="fovea-word-size">
-              <span>Word size</span>
-              <span class="setting-row"><input id="fovea-word-size" type="range" min="26" max="72" step="2" value="42"><span class="value word-size-value">42 px</span></span>
+              <span>Text size (% of video)</span>
+              <span class="setting-row"><input id="fovea-word-size" type="range" min="2" max="15" step="0.5" value="6" aria-describedby="fovea-word-size-help"><span class="value word-size-value">6%</span></span>
+              <span class="timing-help" id="fovea-word-size-help">Grows and shrinks with the video, in a window, theatre mode or full screen.</span>
             </label>
             <label class="setting" for="fovea-shadow-strength">
               <span>Outline and shadow</span>
@@ -1556,9 +1556,9 @@
       state.ui.shadowStrengthValue.textContent = `${state.shadowStrength}%`;
     });
     state.ui.wordSize.addEventListener('input', (event) => {
-      state.wordSize = Number(event.currentTarget.value);
-      state.ui.panel.style.setProperty('--word-size', `${state.wordSize}px`);
-      state.ui.wordSizeValue.textContent = `${state.wordSize} px`;
+      state.wordSizePct = Number(event.currentTarget.value);
+      applyWordSize();
+      applyReaderAnchor();
     });
     state.ui.theme.addEventListener('change', (event) => {
       state.theme = THEME_HIGHLIGHTS[event.currentTarget.value] ? event.currentTarget.value : 'warm';
@@ -1696,8 +1696,7 @@
     state.ui.speedValue.textContent = `${state.wordsPerMinute} WPM`;
     // v1.1: these two controls were never synced from state in v1.0 (harmless
     // until settings were saved).
-    state.ui.wordSize.value = String(state.wordSize);
-    state.ui.wordSizeValue.textContent = `${state.wordSize} px`;
+    state.ui.wordSize.value = String(state.wordSizePct);
     state.ui.blockLearn.checked = state.blockLearn;
     state.ui.blockFitLong.checked = state.blockFitLong;
     state.ui.pauseStyle.value = state.pauseMarkerStyle;
@@ -1734,7 +1733,7 @@
     state.ui.shadowStrengthValue.textContent = `${state.shadowStrength}%`;
     state.ui.panel.style.setProperty('--word-opacity', String(state.wordOpacity / 100));
     state.ui.panel.style.setProperty('--shadow-strength', String(state.shadowStrength / 100));
-    state.ui.panel.style.setProperty('--word-size', `${state.wordSize}px`);
+    applyWordSize();
     updatePlayerControls();
     state.ui.panel.dataset.theme = state.theme;
     state.ui.panel.classList.toggle('reduce-motion', state.reduceMotion);
@@ -3991,7 +3990,8 @@
     const hostRect = getOverlayRect();
     const widthFactor = window.innerWidth <= 650 ? 0.98 : 0.96;
     // Keep the reader's original scaling relative to the player dimensions.
-    state.ui.panel.style.width = `${Math.min(playerRect.width * widthFactor, 940)}px`;
+    // v1.10: no 940 px cap, so the reader grows with the video in full screen.
+    state.ui.panel.style.width = `${Math.max(0, playerRect.width * widthFactor)}px`;
     // v1.3: on Shorts (no control bar) the button sits at the Short's top
     // centre, away from YouTube's own top-corner buttons.
     const pillWidth = state.ui.toggle.offsetWidth || 96;
@@ -4004,15 +4004,45 @@
     state.ui.toggle.style.top = `${top}px`;
   }
 
+  /**
+   * v1.10: text size is a percentage of the video box. Work out the pixel
+   * size for the player's current size and apply it.
+   */
+  function applyWordSize() {
+    if (!state.ui?.panel) return;
+    const rect = state.player?.getBoundingClientRect();
+    const px = E.wordSizePxFor(state.wordSizePct, rect?.width, rect?.height);
+    const changed = px !== state.wordSize;
+    state.wordSize = px;
+    state.ui.panel.style.setProperty('--word-size', `${px}px`);
+    if (state.ui.wordSizeValue) state.ui.wordSizeValue.textContent = E.formatWordSize(state.wordSizePct, px);
+    if (state.ui.wordSize) state.ui.wordSize.setAttribute('aria-valuetext', `${E.formatWordSize(state.wordSizePct, px).replace(' · ≈', ', about')} now`);
+    if (changed) state.karaoke.needsFit = true;
+    fitCurrentWord();
+  }
+
+  /** v1.10: shrink a word that is wider than the reader (never grow it). */
+  function fitCurrentWord() {
+    const word = state.ui?.currentWord;
+    if (!word || !state.ui.before) return;
+    word.style.fontSize = '';
+    const available = word.clientWidth;
+    if (!(available > 0)) return;
+    // The focus letter is kept centred, so the longer side sets the width.
+    const side = Math.max(state.ui.before.scrollWidth, state.ui.after.scrollWidth);
+    const natural = side * 2 + state.ui.orp.scrollWidth;
+    if (natural > available + 1) word.style.fontSize = `calc(var(--word-size) * ${Math.max(0.4, available / natural).toFixed(3)})`;
+  }
+
+  /** v1.10: the reader stays inside the video box (not just the tab). */
   function clampPanelToOverlay(left, top) {
     const hostRect = getOverlayRect();
     const panelRect = state.ui.panel.getBoundingClientRect();
-    const maxLeft = Math.max(0, hostRect.width - panelRect.width);
-    const maxTop = Math.max(0, hostRect.height - panelRect.height);
-    return {
-      left: Math.max(0, Math.min(maxLeft, left)),
-      top: Math.max(0, Math.min(maxTop, top))
-    };
+    const playerRect = state.player?.getBoundingClientRect();
+    const video = playerRect && playerRect.width > 0 && playerRect.height > 0
+      ? { left: playerRect.left - hostRect.left, top: playerRect.top - hostRect.top, width: playerRect.width, height: playerRect.height }
+      : null;
+    return E.clampBoxToVideo(left, top, panelRect.width, panelRect.height, video, hostRect);
   }
 
   function applyReaderAnchor() {
@@ -4056,6 +4086,7 @@
     state.host.style.width = '100%';
     state.host.style.height = '100%';
     updateTogglePosition();
+    applyWordSize();
     syncPlayerButtonSize();
     placeSettings();
     state.karaoke.needsFit = true;
@@ -4206,6 +4237,7 @@
     if (parts.orp) delete state.ui.currentWord.dataset.empty;
     else state.ui.currentWord.dataset.empty = 'true';
     delete state.ui.panel.dataset.gap;
+    fitCurrentWord();
     syncNegativeHighlight();
   }
 
