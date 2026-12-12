@@ -131,6 +131,7 @@
     drag: null,
     playerResizeObserver: null,
     wordSize: 42,                      // v1.10: the pixel size in use now, worked out from wordSizePct
+    sizeApplied: false,
     experimental: {
       timedEnabled: false,
       timedFocus: 'current',
@@ -282,6 +283,13 @@
     Object.assign(state, E.sanitizeSettings(E.migrateSettings(stored), DEFAULTS));
     adoptTimingChoice();
     state.savedAnchor = E.sanitizePosition(await storageGet('local', POSITION_KEY));
+    // v1.10: settings from v1.9 or older start again from the default size
+    // and the default place (centred, low in the video, where captions sit).
+    if (E.isPreTextSizeSettings(stored)) {
+      state.savedAnchor = null;
+      storageSet('local', { [POSITION_KEY]: null });
+      savePreferencesSoon();
+    }
   }
 
   function savePreferencesSoon() {
@@ -862,6 +870,8 @@
         .setting input[type="range"] { width:100%; }
         .setting select { width:100%; }
         .setting-row { display:flex; align-items:center; gap:10px; }
+        .size-presets { gap:6px; flex-wrap:wrap; }
+        .size-presets .text-button[aria-pressed="true"] { background:rgba(255,255,255,.22); box-shadow:inset 0 0 0 1px var(--orp-color); }
         .setting-row input[type="range"] { flex:1; min-width:0; }
         input[type="range"] { accent-color:var(--orp-color); cursor:pointer; height:18px; }
         input[type="range"]:disabled { opacity:.4; cursor:not-allowed; }
@@ -883,7 +893,7 @@
         .mode-settings[hidden] { display:none; }
         .mode-settings .wide, .mode-settings .block-intro { grid-column:1/-1; }
         .mode-heading { grid-column:1/-1; margin:0; color:var(--ui-text); font-size:12px; font-weight:700; }
-        .timing-help { margin:6px 0 0; color:var(--ui-muted); font-size:11px; line-height:1.45; }
+        .timing-help, .size-help { margin:6px 0 0; color:var(--ui-muted); font-size:11px; line-height:1.45; }
         details.fine-tune > summary { cursor:pointer; color:var(--ui-muted); font-size:12px; font-weight:600; }
         details.fine-tune[open] > summary { margin-bottom:8px; }
         .fine-tune-body { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 14px; }
@@ -1031,7 +1041,8 @@
             <label class="setting" for="fovea-word-size">
               <span>Text size (% of video)</span>
               <span class="setting-row"><input id="fovea-word-size" type="range" min="2" max="15" step="0.5" value="6" aria-describedby="fovea-word-size-help"><span class="value word-size-value">6%</span></span>
-              <span class="timing-help" id="fovea-word-size-help">Grows and shrinks with the video, in a window, theatre mode or full screen.</span>
+              <span class="setting-row size-presets"><button class="text-button size-default" type="button">Default (6%)</button><button class="text-button size-large" type="button" aria-pressed="false">Large print (10%)</button></span>
+              <span class="size-help" id="fovea-word-size-help">Grows and shrinks with the video, in a window, theatre mode or full screen. Or hold Ctrl and scroll over the captions.</span>
             </label>
             <label class="setting" for="fovea-shadow-strength">
               <span>Outline and shadow</span>
@@ -1360,6 +1371,8 @@
       announceWords: shadow.querySelector('#fovea-announce-words'),
       autoCaptions: shadow.querySelector('#fovea-auto-captions'),
       resetSettings: shadow.querySelector('.settings-reset'),
+      sizeDefault: shadow.querySelector('.size-default'),
+      sizeLarge: shadow.querySelector('.size-large'),
       expPreview: shadow.querySelector('.experiment-preview'),
       expTimedLane: shadow.querySelector('[data-experiment-lane="timed"]'),
       expTimedWords: shadow.querySelector('[data-experiment-lane="timed"] .experiment-words'),
@@ -1388,6 +1401,10 @@
     state.ui.toggle.addEventListener('click', toggleReader);
     state.ui.positionReset.addEventListener('click', resetReaderPosition);
     state.ui.ghostWindow.addEventListener('pointerdown', beginPanelDrag);
+    // v1.10: hold Ctrl and scroll over the captions to resize them.
+    state.ui.panel.addEventListener('wheel', resizeWithWheel, { passive:false });
+    state.ui.sizeDefault.addEventListener('click', () => setWordSizePct(DEFAULTS.wordSizePct));
+    state.ui.sizeLarge.addEventListener('click', () => setWordSizePct(LARGE_PRINT_PCT));
     state.ui.ghostWindow.addEventListener('pointermove', movePanelDrag);
     state.ui.ghostWindow.addEventListener('pointerup', endPanelDrag);
     state.ui.ghostWindow.addEventListener('pointercancel', endPanelDrag);
@@ -1556,9 +1573,7 @@
       state.ui.shadowStrengthValue.textContent = `${state.shadowStrength}%`;
     });
     state.ui.wordSize.addEventListener('input', (event) => {
-      state.wordSizePct = Number(event.currentTarget.value);
-      applyWordSize();
-      applyReaderAnchor();
+      setWordSizePct(Number(event.currentTarget.value), false);
     });
     state.ui.theme.addEventListener('change', (event) => {
       state.theme = THEME_HIGHLIGHTS[event.currentTarget.value] ? event.currentTarget.value : 'warm';
@@ -1733,7 +1748,7 @@
     state.ui.shadowStrengthValue.textContent = `${state.shadowStrength}%`;
     state.ui.panel.style.setProperty('--word-opacity', String(state.wordOpacity / 100));
     state.ui.panel.style.setProperty('--shadow-strength', String(state.shadowStrength / 100));
-    applyWordSize();
+    applyWordSize(true);
     updatePlayerControls();
     state.ui.panel.dataset.theme = state.theme;
     state.ui.panel.classList.toggle('reduce-motion', state.reduceMotion);
@@ -4004,21 +4019,72 @@
     state.ui.toggle.style.top = `${top}px`;
   }
 
-  /**
-   * v1.10: text size is a percentage of the video box. Work out the pixel
-   * size for the player's current size and apply it.
-   */
-  function applyWordSize() {
-    if (!state.ui?.panel) return;
-    const rect = state.player?.getBoundingClientRect();
-    const px = E.wordSizePxFor(state.wordSizePct, rect?.width, rect?.height);
-    const changed = px !== state.wordSize;
+  /** v1.10: the Large print preset (% of the video box). */
+  const LARGE_PRINT_PCT = 10;
+  /** v1.10: how long a size change eases when the video box changes size. */
+  const WORD_SIZE_EASE_MS = 240;
+  let wordSizeEase = null;
+
+  /** Set the text size (% of the video box) from the slider, a preset or Ctrl+scroll. */
+  function setWordSizePct(pct, syncSlider = true) {
+    const checked = E.sanitizeSettings({ wordSizePct: pct }, { wordSizePct: DEFAULTS.wordSizePct }).wordSizePct;
+    state.wordSizePct = checked;
+    if (syncSlider && state.ui?.wordSize) state.ui.wordSize.value = String(checked);
+    applyWordSize(true);
+    applyReaderAnchor();
+    savePreferencesSoon();
+    return checked;
+  }
+
+  function resizeWithWheel(event) {
+    if (!event.ctrlKey || !event.deltaY) return;
+    // Stops the page zooming while the pointer is over the captions.
+    event.preventDefault();
+    const pct = setWordSizePct(state.wordSizePct + (event.deltaY < 0 ? 0.5 : -0.5));
+    showToast(`Text size ${E.formatWordSize(pct, state.wordSize)}`, false);
+    if (state.toastTimer) clearTimeout(state.toastTimer);
+    state.toastTimer = window.setTimeout(hideToast, 1600);
+  }
+
+  function setWordSizePx(px) {
     state.wordSize = px;
     state.ui.panel.style.setProperty('--word-size', `${px}px`);
-    if (state.ui.wordSizeValue) state.ui.wordSizeValue.textContent = E.formatWordSize(state.wordSizePct, px);
-    if (state.ui.wordSize) state.ui.wordSize.setAttribute('aria-valuetext', `${E.formatWordSize(state.wordSizePct, px).replace(' · ≈', ', about')} now`);
-    if (changed) state.karaoke.needsFit = true;
+    state.karaoke.needsFit = true;
     fitCurrentWord();
+  }
+
+  /**
+   * v1.10: text size is a percentage of the video box. Work out the pixel
+   * size for the player's current size and apply it. When the video box
+   * changes size (full screen, theatre mode, a resized window) the text eases
+   * to its new size instead of jumping, unless motion is reduced.
+   */
+  function applyWordSize(immediate = false) {
+    if (!state.ui?.panel) return;
+    const rect = state.player?.getBoundingClientRect();
+    const target = E.wordSizePxFor(state.wordSizePct, rect?.width, rect?.height);
+    if (state.ui.wordSizeValue) state.ui.wordSizeValue.textContent = E.formatWordSize(state.wordSizePct, target);
+    if (state.ui.wordSize) state.ui.wordSize.setAttribute('aria-valuetext', `${E.formatWordSize(state.wordSizePct, target).replace(' · ≈', ', about')} now`);
+    if (state.ui.sizeLarge) state.ui.sizeLarge.setAttribute('aria-pressed', String(state.wordSizePct === LARGE_PRINT_PCT));
+    if (wordSizeEase && wordSizeEase.to === target && !immediate) return;
+    if (wordSizeEase) { cancelAnimationFrame(wordSizeEase.frame); wordSizeEase = null; }
+    const from = state.wordSize;
+    const visible = state.ui.panel && !state.ui.panel.hidden && state.sizeApplied;
+    state.sizeApplied = true;
+    if (immediate || !visible || reducedMotion() || Math.abs(target - from) < 1) {
+      setWordSizePx(target);
+      return;
+    }
+    const start = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / WORD_SIZE_EASE_MS);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setWordSizePx(t >= 1 ? target : Math.round((from + (target - from) * eased) * 10) / 10);
+      applyReaderAnchor();
+      if (t < 1 && wordSizeEase) wordSizeEase.frame = requestAnimationFrame(step);
+      else wordSizeEase = null;
+    };
+    wordSizeEase = { to: target, frame: requestAnimationFrame(step) };
   }
 
   /** v1.10: shrink a word that is wider than the reader (never grow it). */

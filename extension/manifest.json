@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Fovea Captions",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Read YouTube captions one focused word at a time, with a highlighted focus letter and calm, adjustable timing.",
   "icons": {
     "16": "icons/icon16.png",

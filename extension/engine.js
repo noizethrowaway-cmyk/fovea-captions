@@ -724,13 +724,10 @@
       if (out.blockDelayMs === 50) out.blockDelayMs = 0;
     }
     // v1.10 (settings with wordSize but no wordSizePct come from v1.9 or
-    // older): the fixed pixel size becomes a percentage of the video box,
-    // matched on a 720 px tall player, so a viewer's size looks the same in
-    // the usual watch-page player and now grows and shrinks with the video.
-    if (has('wordSize') && !has('wordSizePct')) {
+    // older): the owner chose a fresh start. The old pixel size is dropped,
+    // so everyone starts at the default % of the video box.
+    if (isPreTextSizeSettings(out)) {
       out = { ...out };
-      const px = Number(out.wordSize);
-      if (Number.isFinite(px)) out.wordSizePct = wordSizePctFromPx(px);
       delete out.wordSize;
     }
     return out;
@@ -740,19 +737,18 @@
   // v1.10 text size relative to the video box
   // ---------------------------------------------------------------------------
 
-  /** A v1.9 pixel size is matched on a player this tall (the usual watch page). */
+  /** With no video box yet, sizes are worked out for a player this tall. */
   const WORD_SIZE_REFERENCE_HEIGHT = 720;
   /** Never smaller than this, so tiny embeds and mini players stay readable. */
   const WORD_SIZE_MIN_PX = 14;
   /** Never larger than this, so very large screens do not fill with one word. */
   const WORD_SIZE_MAX_PX = 220;
 
-  /** Convert a fixed pixel size to the matching percentage (0.5% steps, 2-15%). */
-  function wordSizePctFromPx(px) {
-    const n = Number(px);
-    if (!Number.isFinite(n) || n <= 0) return 6;
-    const pct = Math.round((n / WORD_SIZE_REFERENCE_HEIGHT) * 100 * 2) / 2;
-    return Math.min(15, Math.max(2, pct));
+  /** Settings saved by v1.9 or older (a pixel wordSize, no wordSizePct). */
+  function isPreTextSizeSettings(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+    const has = (key) => Object.prototype.hasOwnProperty.call(raw, key);
+    return has('wordSize') && !has('wordSizePct');
   }
 
   /**
@@ -1335,7 +1331,7 @@
     SETTINGS_SCHEMA,
     sanitizeSettings,
     migrateSettings,
-    wordSizePctFromPx,
+    isPreTextSizeSettings,
     wordSizePxFor,
     videoSizeBasis,
     formatWordSize,

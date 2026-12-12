@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.10.0 — text size follows the video
+
+From the owner's use: captions did not scale with the video, and could sit outside it on the page.
+
+### Changed
+
+- **Text size is a percentage of the video**, not pixels. The slider runs from 2% to 15% of the video's height (6% by default), so captions grow in full screen and theatre mode and shrink in a small window. Portrait videos (Shorts) size from their width. The size never goes below 14 px, so tiny players stay readable, and never above 220 px. The label shows both numbers, for example "6% · ≈ 43 px".
+- **Eased resizing.** When the video changes size (entering full screen, theatre mode, resizing the window) the text eases to its new size over a quarter of a second instead of jumping. With Reduce motion on, it changes at once.
+- **The reader stays inside the video.** It can no longer be dragged, or pushed by a resize, outside the video onto the page. A word too long for the reader shrinks to fit instead of spilling out.
+- **No 940 px width cap**, so the reading line uses the width of a full-screen video.
+- **Fresh start for everyone.** Settings from v1.9 or older drop the old pixel size and the saved reader position once, so everyone starts at 6% and in the default place: centred, low in the video, where captions usually sit. Every other setting is kept.
+
+### Added
+
+- **Large print** button (10%) and a **Default** button (6%) beside the size slider.
+- **Ctrl + scroll** over the captions changes the size in 0.5% steps (and stops the page zooming while the pointer is over the captions). A short notice shows the new size.
+
+### Not changed
+
+Permissions (`storage` only), no network requests of Fovea's own, caption text never stored or uploaded.
+
 ## v1.9.0 — conversation mode, mode suggestions, one mode button
 
 From the owner's idea: give the focus letter a different colour when a different person is talking.
