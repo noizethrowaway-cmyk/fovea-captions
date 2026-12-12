@@ -13,14 +13,14 @@ The test harness (tests, mock page, test video, v1.0 reference copy) ships separ
 
 ## v1.11 additions (reader box)
 
-Unit (4 new): the box settings accept auto/custom and a 10–100% width and fall back otherwise; "Fit the words" is 8 em plus padding, widens for a long word, never passes 96% (98% on narrow windows) of the video, grows around the centre column with side words, and is 80% of the video for karaoke; a custom width is a share of the video at any player size, with a 10% and 80 px floor; dragging a side edge keeps the other edge still, stops at the video edge and never goes below the minimum.
+Unit (4 new): the box settings accept auto/custom and a 10–100% width and fall back otherwise; "Fit the words" is 8 em plus padding, widens for a long word, never passes 96% (98% on narrow windows) of the video, grows around the centre column with side words, and keeps the full width for karaoke (a custom width still applies); a custom width is a share of the video at any player size, with a 10% and 80 px floor; dragging a side edge keeps the other edge still, stops at the video edge and never goes below the minimum.
 
 Mock browser (9 new):
 
 1. By default the box fits the words (267 px of a 960 px video for "hello"), starts centred, drags left by the amount dragged, and stops at the video's right edge.
 2. A very long word widens the box (no shrinking, text inside the box and the video), and two seconds later a short word narrows it back to the same width.
 3. With the box at an edge, the control bar and status line stay inside the video, the control bar stays on one row, and the settings sheet stays inside the tab.
-4. Side words widen the box around the centred word; karaoke uses 80% of the video; turning karaoke off returns to the fitted width.
+4. Side words widen the box around the centred word; karaoke keeps the full width, as in v1.10; turning karaoke off returns to the fitted width.
 5. Settings: Reader box size is closed by default; the custom-width slider switches to Custom and sets 30% of the video, keeping the box centred.
 6. Scaling: a custom box moved to one side keeps exactly 30% of the video and the same relative place when the player goes from 960 to 640 px and back.
 7. Resize mode: opened from Settings (which close); frame and bar shown, control bar hidden; the right handle narrows the box by the distance dragged with the left edge still; the left handle stops at the video's left edge with the right edge still; a corner drag changes the text size (6% → 9%) and keeps the reading line in place.

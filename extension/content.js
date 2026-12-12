@@ -1104,7 +1104,7 @@
                   <span class="setting-row"><input id="fovea-box-width" type="range" min="10" max="100" step="1" value="40"><span class="value box-width-value">40%</span></span>
                 </label>
                 <span class="setting-row wide"><button class="text-button box-resize" type="button">Resize the box on the video</button></span>
-                <p class="font-help">Fit the words keeps the box just wide enough for the words, and wider for a long word, so you can drag the captions left or right as well as up and down. A custom width is a share of the video's width, so it grows and shrinks with the player. The box always stays inside the video.</p>
+                <p class="font-help">Fit the words keeps the box just wide enough for the words, and wider for a long word, so you can drag the captions left or right as well as up and down (karaoke keeps the full width for its lyric lines). A custom width is a share of the video's width, so it grows and shrinks with the player. The box always stays inside the video.</p>
               </div>
             </details>
             <label class="setting" for="fovea-shadow-strength">

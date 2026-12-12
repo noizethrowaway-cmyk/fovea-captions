@@ -823,8 +823,6 @@
   const BOX_FIT_BASE_EM = 8;
   /** Extra room around the word, in em (the caption box padding and outline). */
   const BOX_FIT_PAD_EM = 0.8;
-  /** Karaoke shows whole lyric lines, so "Fit the words" uses this share of the video. */
-  const BOX_KARAOKE_FRACTION = 0.8;
 
   /**
    * The reader box's width in px for the current video and text.
@@ -836,7 +834,7 @@
    *   wordEm        the current word's natural width in em (0 for none)
    *   sideRatio     reader width per centre-column width (1 with side words off)
    *   extraPx       fixed extra width (column gaps and the panel's padding)
-   *   karaoke       true when a karaoke style is showing
+   *   karaoke       true when a karaoke style is showing (full width when fitting)
    * Returns null when the video has no width yet.
    */
   function readerBoxWidth(o) {
@@ -851,7 +849,9 @@
     }
     const fraction = Number(opts.maxFraction) > 0 && Number(opts.maxFraction) <= 1 ? Number(opts.maxFraction) : 0.96;
     const maxW = Math.max(floor, vw * fraction);
-    if (opts.karaoke) return Math.round(Math.max(floor, Math.min(maxW, vw * BOX_KARAOKE_FRACTION)) * 10) / 10;
+    // Karaoke shows whole lyric lines (split to fit the width), so "Fit the
+    // words" keeps the full width there, as in v1.10. A custom width still applies.
+    if (opts.karaoke) return Math.round(maxW * 10) / 10;
     const px = Number(opts.wordPx) > 0 ? Number(opts.wordPx) : 42;
     const em = Number(opts.wordEm) > 0 ? Number(opts.wordEm) + BOX_FIT_PAD_EM : 0;
     const column = Math.max(BOX_FIT_BASE_EM, em) * px;

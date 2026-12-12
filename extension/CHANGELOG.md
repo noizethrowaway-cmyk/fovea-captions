@@ -6,7 +6,7 @@ From the owner's use: the draggable reader spanned the whole width of the video,
 
 ### Changed
 
-- **The reader box fits the words.** By default the box is just wide enough for the words (about eight times the text size, room for a word of about ten letters with its focus letter centred). A longer word widens the box instead of shrinking, and the box narrows again two seconds after the long word. With side words on, the box grows around the centre word. Karaoke styles, which show whole lyric lines, use 80% of the video's width.
+- **The reader box fits the words.** By default the box is just wide enough for the words (about eight times the text size, room for a word of about ten letters with its focus letter centred). A longer word widens the box instead of shrinking, and the box narrows again two seconds after the long word. With side words on, the box grows around the centre word. Karaoke styles show whole lyric lines, so with Fit the words they keep the full width, as before (a custom width applies to karaoke too; long lines then split to fit).
 - **Drag the captions left and right** as well as up and down. They still start centred, low in the video, and still can't leave the video box. The place is kept as a position relative to the video, so it scales with the player.
 - **The control bar, status line, notices and settings** stay centred on the reader, but slide sideways when the reader is near an edge so they never hang off the video (or, for settings, off the tab). The control bar no longer wraps onto two rows in a narrow box.
 
