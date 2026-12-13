@@ -8,7 +8,10 @@
   // Pure caption/timing/focus functions live in engine.js (loaded first).
   const E = globalThis.FoveaEngine;
   // Caption-source adapter (adapters/youtube.js). All host-page selectors live there.
-  const SOURCE = globalThis.FoveaAdapters?.youtube;
+  // v1.12: the web-video test build also loads adapters/html5.js on other
+  // sites; YouTube always uses its own adapter.
+  const ADAPTERS = globalThis.FoveaAdapters || {};
+  const SOURCE = ADAPTERS.youtube || (ADAPTERS.html5?.matches?.(location) ? ADAPTERS.html5 : null);
   if (!E || !SOURCE) return;
 
   const HOST_ID = 'fovea-captions-host';
@@ -70,6 +73,14 @@
     conversationMode: false,
     speakerTwoColor: '#36e5ff',
     suggestModes: true,                // v1.9: offer Conversation mode / karaoke when the captions fit
+    // v1.12
+    expressive: true,                  // sound cues as icons, shouted words bigger
+    speakerCount: 2,                   // conversation colours: 2 (v1.9), 3 or 4
+    speakerThreeColor: '#f0e442',
+    speakerFourColor: '#cc79a7',
+    speakerNames: true,                // show "JOHN:"-style names above the reader
+    secondLanguage: false,             // dual-language line under the reader
+    uiLanguage: 'auto',                // interface language: auto follows the browser
     reduceMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   };
 
@@ -178,6 +189,38 @@
     ...DEFAULTS
   };
 
+  // ---------------------------------------------------------------------------
+  // v1.12 interface language (i18n.js and its language files). t() turns the
+  // English interface text into the chosen language; text without a
+  // translation stays in English.
+  // ---------------------------------------------------------------------------
+  const I18N = globalThis.FoveaI18n || null;
+  let activeLocale = 'en';
+
+  function browserLanguage() {
+    try {
+      return chrome?.i18n?.getUILanguage?.() || navigator.language || 'en';
+    } catch (_) {
+      return navigator.language || 'en';
+    }
+  }
+
+  function resolveLocale(preference) {
+    return I18N ? I18N.resolve(preference, browserLanguage()) : 'en';
+  }
+
+  function t(text, vars) {
+    if (I18N) return I18N.translate(activeLocale, text, vars);
+    return vars ? String(text).replace(/\{([a-zA-Z]+)\}/g, (whole, name) => (name in vars ? String(vars[name]) : whole)) : String(text);
+  }
+
+  /** Switch the interface language: the reader is rebuilt in the new language. */
+  function setUiLanguage(value) {
+    const next = ['auto', 'en', 'es', 'fr'].includes(value) ? value : 'auto';
+    if (next === state.uiLanguage) return;
+    applySettingsSnapshot({ ...preferenceSnapshot(), uiLanguage: next });
+  }
+
   /** v1.4: split the saved timing choice into the choice and the engine mode. */
   function adoptTimingChoiceForNewVideo() {
     state.timingMode = state.timingChoice === 'auto' ? 'cadence' : state.timingChoice;
@@ -203,7 +246,7 @@
   function diag(type, data) {
     if (!state.diagnostics.enabled) return;
     diagLog.record(type, { videoTime: videoTimeNow(), mode: state.timingMode, ...data });
-    if (state.ui?.diagCount) state.ui.diagCount.textContent = `${diagLog.size()} events`;
+    if (state.ui?.diagCount) state.ui.diagCount.textContent = t('{n} events', { n: diagLog.size() });
   }
 
   function diagnosticsExport() {
@@ -287,6 +330,7 @@
     if (stored === undefined) stored = await storageGet('local', PREFS_KEY);
     Object.assign(state, E.sanitizeSettings(E.migrateSettings(stored), DEFAULTS));
     adoptTimingChoice();
+    activeLocale = resolveLocale(state.uiLanguage);
     state.savedAnchor = E.sanitizePosition(await storageGet('local', POSITION_KEY));
     // v1.10: settings from v1.9 or older start again from the default size
     // and the default place (centred, low in the video, where captions sit).
@@ -319,6 +363,8 @@
     const player = state.player;
     Object.assign(state, E.sanitizeSettings({}, DEFAULTS));
     adoptTimingChoice();
+    activeLocale = resolveLocale(state.uiLanguage);
+    speakerTracker.count = state.speakerCount;
     state.autoRun = { switched: false, overridden: false };
     state.paceLocked = false;
     state.settingsFloat = null;
@@ -330,6 +376,70 @@
     teardown();
     if (player) mount(player);
     setStatus('All settings reset to their defaults');
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.12 one-tap profiles and settings files. Both replace the saved
+  // settings and rebuild the reader (as Reset all settings does), keep the
+  // reader on or off as it was, reopen Settings, and offer Undo.
+  // ---------------------------------------------------------------------------
+  function applySettingsSnapshot(settings, { message = '', undo = null } = {}) {
+    const wasOn = state.enabled;
+    const player = state.player;
+    const settingsWereOpen = Boolean(state.ui && !state.ui.settings.hidden);
+    Object.assign(state, E.sanitizeSettings(settings, DEFAULTS));
+    adoptTimingChoice();
+    state.autoRun = { switched: false, overridden: false };
+    state.paceLocked = false;
+    state.readerOn = wasOn;
+    speakerTracker.count = state.speakerCount;
+    activeLocale = resolveLocale(state.uiLanguage);
+    savePreferencesSoon();
+    teardown();
+    if (player) mount(player);
+    if (settingsWereOpen && state.ui) setSettingsOpen(true);
+    if (message) showToast(message, undo || false);
+  }
+
+  function applyProfileByName(name) {
+    const before = preferenceSnapshot();
+    const next = E.applyProfile(before, name, DEFAULTS);
+    if (!next) return;
+    const label = state.ui?.profileButtons.find((button) => button.dataset.profile === name)?.firstChild?.textContent?.trim() || name;
+    diag('setting', { profile: name });
+    applySettingsSnapshot(next, {
+      message: t('{profile} profile on', { profile: label }),
+      undo: () => applySettingsSnapshot(before, { message: t('Settings put back') })
+    });
+  }
+
+  function exportSettingsFile() {
+    const version = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.().version) || '';
+    saveTextFile(E.settingsFileText(preferenceSnapshot(), version), `fovea-settings-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+    setStatus(t('Settings saved to a file'));
+  }
+
+  function importSettingsFile(event) {
+    const input = event.currentTarget;
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    if (file.size > 256 * 1024) {
+      setStatus(t('That file is not a Fovea settings file.'));
+      return;
+    }
+    file.text().then((text) => {
+      const result = E.readSettingsFile(text, DEFAULTS);
+      if (!result.ok) {
+        setStatus(t('That file is not a Fovea settings file.'));
+        return;
+      }
+      const before = preferenceSnapshot();
+      applySettingsSnapshot(result.settings, {
+        message: t('Settings loaded from the file'),
+        undo: () => applySettingsSnapshot(before, { message: t('Settings put back') })
+      });
+    }, () => setStatus(t('That file could not be read.')));
   }
 
   // ---------------------------------------------------------------------------
@@ -620,6 +730,40 @@
         .after { text-align:left; }
         /* v1.9 conversation mode: the second speaker's words use the second colour. */
         .panel[data-speaker="2"] .current-word { --orp-color:var(--speaker-two-color,#36e5ff); --orp-contrast:var(--speaker-two-contrast,#111); }
+        /* v1.12: third and fourth speakers, and the speaker's name above the word. */
+        .panel[data-speaker="3"] .current-word { --orp-color:var(--speaker-three-color,#f0e442); --orp-contrast:var(--speaker-three-contrast,#111); }
+        .panel[data-speaker="4"] .current-word { --orp-color:var(--speaker-four-color,#cc79a7); --orp-contrast:var(--speaker-four-contrast,#111); }
+        .speaker-name {
+          position:absolute; bottom:calc(100% - .1em); left:50%; translate:-50% 0; z-index:1; pointer-events:none;
+          padding:.05em .6em .1em; border-radius:999px; background:rgba(0,0,0,.62); color:var(--orp-color);
+          font-family:Arial,Helvetica,sans-serif; font-size:max(11px,calc(var(--word-size) * .3)); font-weight:700; line-height:1.3; white-space:nowrap;
+          text-shadow:none; -webkit-text-stroke:0;
+        }
+        .speaker-name:empty, .speaker-name[hidden] { display:none; }
+        .panel[data-speaker="2"] .speaker-name { color:var(--speaker-two-color,#36e5ff); }
+        .panel[data-speaker="3"] .speaker-name { color:var(--speaker-three-color,#f0e442); }
+        .panel[data-speaker="4"] .speaker-name { color:var(--speaker-four-color,#cc79a7); }
+        /* v1.12 expressive captions: a shouted word lands bigger; a sound cue
+           shows its icon in the focus spot with its words small beside it. */
+        .current-word[data-emphasis="loud"] { font-size:calc(var(--word-size) * 1.2); letter-spacing:.01em; }
+        .current-word[data-cue] .orp { color:inherit; background:transparent!important; text-decoration:none; -webkit-text-stroke:0; padding:0 .08em; }
+        .current-word[data-cue] .orp::after { display:none; }
+        .current-word[data-cue] .after { font-size:.55em; font-weight:700; font-style:italic; opacity:.9; padding-inline-start:.3em; align-self:center; }
+        /* v1.12 right-to-left captions: the grid and side words mirror. */
+        .ghost-window[dir="rtl"] .ghost-word.left { text-align:left; }
+        .ghost-window[dir="rtl"] .ghost-word.right { text-align:right; }
+        .ghost-window[dir="rtl"] .after { text-align:right; }
+        .panel[data-style="box"] .ghost-window[dir="rtl"] .before { padding-left:0!important; padding-right:.34em!important; border-radius:0 .3em .3em 0; }
+        .panel[data-style="box"] .ghost-window[dir="rtl"] .after { padding-right:0!important; padding-left:.34em!important; border-radius:.3em 0 0 .3em; }
+        /* v1.12 dual language: the second language's line under the reader. */
+        .second-line {
+          pointer-events:none; width:max-content; max-width:min(92vw,var(--video-width,100vw)); margin:2px 0 4px; padding:.15em .7em .2em;
+          position:relative; left:50%; translate:calc(-50% + var(--shift,0px)) 0;
+          border-radius:.4em; background:rgba(0,0,0,.6); color:#fff; text-align:center; white-space:normal;
+          font-family:Arial,Helvetica,sans-serif; font-size:max(12px,calc(var(--word-size) * .38)); font-weight:600; line-height:1.3;
+          text-shadow:0 1px 2px rgba(0,0,0,.8);
+        }
+        .second-line[hidden], .panel[data-karaoke] .second-line { display:none; }
         .orp { color:var(--orp-color); text-align:center; text-decoration:underline; text-decoration-thickness:3px; text-underline-offset:5px; background:transparent; border-radius:0; text-shadow:0 1px 5px rgba(0,0,0,.95); }
 
         /* v1.2 caption styles. "Bold outline" follows short-form video captions
@@ -938,6 +1082,11 @@
         .experiment-settings .setting, .block-settings .setting { min-width:0; }
         .experiment-settings[hidden], .block-settings[hidden] { display:none; }
         .settings-footer { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding-top:2px; }
+        .profile-buttons, .file-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; }
+        .profile-buttons .text-button { display:inline-flex; flex-direction:column; align-items:flex-start; gap:1px; border-radius:12px; text-align:left; line-height:1.25; }
+        .profile-buttons .text-button small { color:var(--ui-muted); font-size:10.5px; font-weight:500; }
+        .file-actions input[type="file"] { display:none; }
+        .second-language-status { grid-column:1/-1; margin:0; color:var(--ui-text); font-size:11px; line-height:1.45; }
         .settings-footer .settings-saved-note { flex:1; }
         .diag-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; }
         .diag-count { color:var(--ui-muted); font-size:11px; font-variant-numeric:tabular-nums; }
@@ -970,6 +1119,7 @@
         <div class="toast suggest" role="status" aria-live="polite" hidden><span class="suggest-text"></span><button class="text-button suggest-on" type="button">Turn on</button><button class="text-button suggest-later" type="button">Not now</button></div>
         <div class="status">Turn on YouTube captions (CC) to begin.</div>
         <div class="ghost-window" tabindex="0" role="group" aria-label="Reading display. Drag to move the reader. Use arrow keys to reposition, Shift plus arrow for larger moves, or Home to reset. Hover or focus to reveal controls.">
+          <span class="speaker-name" aria-hidden="true" hidden></span>
           <span class="ghost-word far left" data-slot="0"></span>
           <span class="ghost-word near left" data-slot="1"></span>
           <div class="current-word" data-empty="true"><span class="before"></span><span class="orp">•</span><span class="after"></span></div>
@@ -988,6 +1138,7 @@
             <span class="box-handle" data-edge="sw"></span><span class="box-handle" data-edge="se"></span>
           </div>
         </div>
+        <div class="second-line" dir="auto" hidden></div>
         <div class="experiment-preview" hidden aria-label="Optional native timed-cue diagnostic">
           <div class="experiment-lane" data-experiment-lane="timed" hidden>
             <div class="experiment-label">Native timed-cue diagnostic<span class="experiment-meta"></span></div>
@@ -1061,6 +1212,17 @@
             </button>
             </span>
           </div>
+
+          <section class="group" aria-labelledby="fovea-group-quick">
+            <h3 class="group-title" id="fovea-group-quick">Quick setup</h3>
+            <div class="profile-buttons" role="group" aria-label="One-tap profiles">
+              <button class="text-button profile" type="button" data-profile="dyslexia">Dyslexia friendly<small>OpenDyslexic, caption box, calmer pace</small></button>
+              <button class="text-button profile" type="button" data-profile="low-vision">Low vision<small>Large print, high contrast</small></button>
+              <button class="text-button profile" type="button" data-profile="fast">Fast reader<small>Word by word, no hold</small></button>
+              <button class="text-button profile" type="button" data-profile="calm">Calm<small>No motion, softer look</small></button>
+            </div>
+            <p class="font-help">A profile changes a few settings at once and keeps the rest. Press Undo on the note that appears to go back. They are starting points, not treatments: change anything afterwards.</p>
+          </section>
 
           <section class="group" aria-labelledby="fovea-group-look">
             <h3 class="group-title" id="fovea-group-look">Look</h3>
@@ -1169,8 +1331,26 @@
               <span>Second speaker colour</span>
               <input id="fovea-speaker-two-color" type="color" value="#36e5ff" aria-label="Choose the focus letter colour for the second speaker">
             </label>
+            <label class="setting" for="fovea-speaker-count">
+              <span>Speaker colours</span>
+              <select id="fovea-speaker-count">
+                <option value="2" selected>2 colours</option>
+                <option value="3">3 colours</option>
+                <option value="4">4 colours</option>
+              </select>
+            </label>
+            <label class="setting speaker-extra" for="fovea-speaker-three-color">
+              <span>Third speaker colour</span>
+              <input id="fovea-speaker-three-color" type="color" value="#f0e442" aria-label="Choose the focus letter colour for the third speaker">
+            </label>
+            <label class="setting speaker-extra" for="fovea-speaker-four-color">
+              <span>Fourth speaker colour</span>
+              <input id="fovea-speaker-four-color" type="color" value="#cc79a7" aria-label="Choose the focus letter colour for the fourth speaker">
+            </label>
+            <label class="check-setting wide" for="fovea-speaker-names"><input id="fovea-speaker-names" type="checkbox" checked> Show the speaker's name above the word when captions name them (like "JOHN:")</label>
             <label class="check-setting wide" for="fovea-suggest-modes"><input id="fovea-suggest-modes" type="checkbox" checked> Suggest Conversation mode or karaoke when the captions look like a conversation or a song</label>
-            <p class="font-help">Conversation mode follows the ">>" mark that captions use when the speaker changes (and dialogue dashes in uploaded subtitles). YouTube does not say who is speaking, so the colour swaps between your focus colour and the second colour at each change. Captions without these marks stay in one colour.</p>
+            <p class="font-help">Conversation mode follows the ">>" mark that captions use when the speaker changes (and dialogue dashes in uploaded subtitles). YouTube does not say who is speaking, so the colour moves on to the next speaker colour at each change. When captions name the speaker (like "JOHN:"), that person keeps the same colour every time. Captions without these marks stay in one colour.</p>
+            <label class="check-setting wide" for="fovea-expressive"><input id="fovea-expressive" type="checkbox" checked> Expressive captions: shouted words and words with "!" show bigger, and sound cues like [Applause] show an icon</label>
             <label class="setting" for="fovea-word-opacity">
               <span>Main word opacity</span>
               <span class="setting-row"><input id="fovea-word-opacity" type="range" min="50" max="100" step="5" value="100"><span class="value word-opacity-value">100%</span></span>
@@ -1237,6 +1417,17 @@
               </label>
               <p class="timing-help">With the whole track, Automatic timing uses YouTube's own word times. Showing words early helps you sing or say the next word on time; it applies to the reader and the Sing-along word.</p>
             </div>
+            <div class="track-settings wide second-language-settings">
+              <h4 class="mode-heading">Second language</h4>
+              <label class="check-setting wide" for="fovea-second-language"><input id="fovea-second-language" type="checkbox"> Show a second caption language as a line under the reader (for language learners)</label>
+              <p class="second-language-status" aria-live="polite"></p>
+              <p class="timing-help">In YouTube's subtitles menu, pick one language, then the other (or Auto-translate). YouTube's player downloads each one; Fovea keeps both in this tab and shows the one you are not reading as a line underneath. Fovea never requests captions itself.</p>
+            </div>
+            <div class="track-settings wide transcript-settings">
+              <h4 class="mode-heading">Transcript</h4>
+              <span class="setting-row wide"><button class="text-button transcript-download" type="button">Download transcript (.txt)</button></span>
+              <p class="timing-help">Saves this video's captions as a text file with times, on your computer only. With a second language on, its lines are included too. Needs captions on (not live streams).</p>
+            </div>
             <label class="setting" for="fovea-context-mode">
               <span>Side words (peripheral context)</span>
               <select id="fovea-context-mode">
@@ -1295,6 +1486,15 @@
             <label class="check-setting wide" for="fovea-reduced-motion"><input id="fovea-reduced-motion" type="checkbox" checked> Reduce motion (no word pop or fades)</label>
             <label class="check-setting wide" for="fovea-announce-words"><input id="fovea-announce-words" type="checkbox"> Announce each word to screen readers</label>
             <label class="check-setting wide" for="fovea-auto-captions"><input id="fovea-auto-captions" type="checkbox" checked> Turn on captions (CC) with Fovea</label>
+            <label class="setting" for="fovea-ui-language">
+              <span>Interface language</span>
+              <select id="fovea-ui-language">
+                <option value="auto" selected>Same as the browser</option>
+                <option value="en" lang="en">English</option>
+                <option value="es" lang="es">Español</option>
+                <option value="fr" lang="fr">Français</option>
+              </select>
+            </label>
             <p class="accessibility-note">Reduce motion turns off the word pop and interface fades; it does not change caption timing or reading speed. It follows your system setting by default. The caption-gap marker shows a gap in caption updates, not verified silence; the dots breathe slowly unless Reduce motion is on. No flashing or blinking effects are used.</p>
           </section>
 
@@ -1324,12 +1524,21 @@
           </details>
 
           <div class="settings-footer">
-            <span class="settings-saved-note">Saved to your Chrome profile.</span>
+            <span class="settings-saved-note">Saved to your browser profile.</span>
+            <span class="file-actions">
+              <button class="text-button settings-export" type="button">Save settings to a file</button>
+              <button class="text-button settings-import" type="button">Load settings from a file</button>
+              <input class="settings-import-file" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true">
+            </span>
             <button class="text-button settings-reset" type="button">Reset all settings</button>
           </div>
         </div>
       </section>
     `;
+    // v1.12: the interface in the chosen language.
+    if (I18N) I18N.localizeTree(shadow, activeLocale);
+    shadow.querySelector('.panel')?.setAttribute('lang', activeLocale);
+    shadow.querySelector('.toggle')?.setAttribute('lang', activeLocale);
 
     const overlayLayer = document.fullscreenElement || document.body || document.documentElement;
     overlayLayer.appendChild(host);
@@ -1468,7 +1677,24 @@
       diagCopy: shadow.querySelector('.diag-copy'),
       diagDownload: shadow.querySelector('.diag-download'),
       diagClear: shadow.querySelector('.diag-clear'),
-      diagCount: shadow.querySelector('.diag-count')
+      diagCount: shadow.querySelector('.diag-count'),
+      // v1.12
+      speakerName: shadow.querySelector('.speaker-name'),
+      secondLine: shadow.querySelector('.second-line'),
+      speakerCount: shadow.querySelector('#fovea-speaker-count'),
+      speakerThreeColor: shadow.querySelector('#fovea-speaker-three-color'),
+      speakerFourColor: shadow.querySelector('#fovea-speaker-four-color'),
+      speakerExtras: Array.from(shadow.querySelectorAll('.speaker-extra')),
+      speakerNames: shadow.querySelector('#fovea-speaker-names'),
+      expressive: shadow.querySelector('#fovea-expressive'),
+      secondLanguage: shadow.querySelector('#fovea-second-language'),
+      secondLanguageStatus: shadow.querySelector('.second-language-status'),
+      transcriptDownload: shadow.querySelector('.transcript-download'),
+      uiLanguage: shadow.querySelector('#fovea-ui-language'),
+      profileButtons: Array.from(shadow.querySelectorAll('[data-profile]')),
+      settingsExport: shadow.querySelector('.settings-export'),
+      settingsImport: shadow.querySelector('.settings-import'),
+      settingsImportFile: shadow.querySelector('.settings-import-file')
     };
 
     state.ui.toggle.addEventListener('click', toggleReader);
@@ -1543,7 +1769,14 @@
         renderPauseMarker();
       }
     });
-    state.ui.toastUndo.addEventListener('click', undoAutoTiming);
+    // v1.12: Undo runs the action the note was shown with (a profile, a
+    // loaded settings file), or undoes Automatic timing as before.
+    state.ui.toastUndo.addEventListener('click', () => {
+      const action = state.toastUndoAction;
+      state.toastUndoAction = null;
+      if (typeof action === 'function') action();
+      else undoAutoTiming();
+    });
     // v1.6 karaoke controls.
     state.ui.karaokeToggle.addEventListener('click', () => setKaraokeMenuOpen(state.ui.karaokeMenu.hidden));
     state.ui.karaokeToggle.addEventListener('keydown', (event) => {
@@ -1694,6 +1927,29 @@
       setSpeakerTwoColor(event.currentTarget.value);
       savePreferencesSoon();
     });
+    // v1.12 speaker colours, names, expressive captions, second language,
+    // transcript, profiles, settings files and interface language.
+    state.ui.speakerCount.addEventListener('change', (event) => setSpeakerCount(Number(event.currentTarget.value)));
+    state.ui.speakerThreeColor.addEventListener('input', (event) => setSpeakerColor(3, event.currentTarget.value));
+    state.ui.speakerFourColor.addEventListener('input', (event) => setSpeakerColor(4, event.currentTarget.value));
+    state.ui.speakerNames.addEventListener('change', (event) => {
+      state.speakerNames = event.currentTarget.checked;
+      syncSpeakerName();
+    });
+    state.ui.expressive.addEventListener('change', (event) => {
+      state.expressive = event.currentTarget.checked;
+      if (state.currentWord && !state.pauseDisplayed) renderWord(state.currentWord);
+    });
+    state.ui.secondLanguage.addEventListener('change', (event) => {
+      state.secondLanguage = event.currentTarget.checked;
+      syncSecondLanguage();
+    });
+    state.ui.transcriptDownload.addEventListener('click', downloadTranscript);
+    state.ui.profileButtons.forEach((button) => button.addEventListener('click', () => applyProfileByName(button.dataset.profile)));
+    state.ui.settingsExport.addEventListener('click', exportSettingsFile);
+    state.ui.settingsImport.addEventListener('click', () => state.ui.settingsImportFile.click());
+    state.ui.settingsImportFile.addEventListener('change', importSettingsFile);
+    state.ui.uiLanguage.addEventListener('change', (event) => setUiLanguage(event.currentTarget.value));
     state.ui.highlightStyle.addEventListener('change', (event) => {
       const supportedStyles = ['underline', 'inverted', ...NEGATIVE_STYLES];
       state.highlightStyle = supportedStyles.includes(event.currentTarget.value)
@@ -1771,7 +2027,7 @@
     });
     state.ui.diagClear.addEventListener('click', () => {
       diagLog.clear();
-      state.ui.diagCount.textContent = '0 events';
+      state.ui.diagCount.textContent = t('{n} events', { n: 0 });
       setStatus('Diagnostic log cleared');
     });
     state.ui.expDelay.addEventListener('input', (event) => {
@@ -1787,7 +2043,7 @@
     });
     state.ui.blockMaxGap.addEventListener('input', (event) => {
       state.blockMaxGapSeconds = Number(event.currentTarget.value);
-      state.ui.blockMaxGapValue.textContent = `${state.blockMaxGapSeconds.toFixed(1)} seconds`;
+      state.ui.blockMaxGapValue.textContent = t('{n} seconds', { n: state.blockMaxGapSeconds.toFixed(1) });
     });
     state.ui.blockAdaptation.addEventListener('input', (event) => {
       state.blockAdaptation = Number(event.currentTarget.value);
@@ -1833,6 +2089,14 @@
     state.ui.panel.style.setProperty('--orp-color', state.highlightColor);
     updateHighlightContrast();
     setSpeakerTwoColor(state.speakerTwoColor);
+    setSpeakerColor(3, state.speakerThreeColor, false);
+    setSpeakerColor(4, state.speakerFourColor, false);
+    state.ui.speakerCount.value = String(state.speakerCount);
+    speakerTracker.count = state.speakerCount;
+    state.ui.speakerNames.checked = state.speakerNames;
+    state.ui.expressive.checked = state.expressive;
+    state.ui.secondLanguage.checked = state.secondLanguage;
+    state.ui.uiLanguage.value = state.uiLanguage;
     syncConversationUi();
     state.ui.wordOpacity.value = String(state.wordOpacity);
     state.ui.wordOpacityValue.textContent = `${state.wordOpacity}%`;
@@ -1853,12 +2117,12 @@
     state.ui.blockDelay.value = String(state.blockDelayMs);
     state.ui.blockDelayValue.textContent = `${state.blockDelayMs} ms`;
     state.ui.blockMaxGap.value = String(state.blockMaxGapSeconds);
-    state.ui.blockMaxGapValue.textContent = `${state.blockMaxGapSeconds.toFixed(1)} seconds`;
+    state.ui.blockMaxGapValue.textContent = t('{n} seconds', { n: state.blockMaxGapSeconds.toFixed(1) });
     state.ui.blockAdaptation.value = String(state.blockAdaptation);
     state.ui.blockAdaptationValue.textContent = `${state.blockAdaptation}%`;
     state.ui.diagEnabled.checked = state.diagnostics.enabled;
     state.ui.diagText.checked = state.diagnostics.includeText;
-    state.ui.diagCount.textContent = `${diagLog.size()} events`;
+    state.ui.diagCount.textContent = t('{n} events', { n: diagLog.size() });
     refreshExperimentalVisibility();
     state.ui.wordHold.value = String(state.wordHoldMs);
     state.ui.wordHoldValue.textContent = `${state.wordHoldMs} ms`;
@@ -1907,16 +2171,60 @@
     state.ui.suggestModes.checked = state.suggestModes;
     syncKaraokeUi();
     state.ui.speakerTwoColor.disabled = !state.conversationMode;
-    if (!state.conversationMode) delete state.ui.panel.dataset.speaker;
-    else if (state.currentSpeaker === 2) state.ui.panel.dataset.speaker = '2';
+    // v1.12: the third and fourth colours show only when they are in use.
+    state.ui.speakerCount.disabled = !state.conversationMode;
+    state.ui.speakerThreeColor.disabled = !state.conversationMode || state.speakerCount < 3;
+    state.ui.speakerFourColor.disabled = !state.conversationMode || state.speakerCount < 4;
+    state.ui.speakerExtras.forEach((el, i) => { el.hidden = state.speakerCount < i + 3; });
+    state.ui.speakerNames.disabled = !state.conversationMode;
+    applySpeaker(state.currentSpeaker || 1, state.currentSpeakerName || '');
   }
 
-  /** Colour the focus word for its speaker (1: focus colour, 2: second colour). */
-  function applySpeaker(speaker) {
-    state.currentSpeaker = speaker === 2 ? 2 : 1;
+  /**
+   * Colour the focus word for its speaker (1: focus colour, 2-4: speaker
+   * colours). v1.12: name is the speaker's name when captions give one.
+   */
+  function applySpeaker(speaker, name = '') {
+    const n = Math.round(Number(speaker));
+    state.currentSpeaker = n >= 2 && n <= state.speakerCount ? n : 1;
+    state.currentSpeakerName = String(name || '');
     if (!state.ui) return;
-    if (state.conversationMode && state.currentSpeaker === 2) state.ui.panel.dataset.speaker = '2';
+    if (state.conversationMode && state.currentSpeaker > 1) state.ui.panel.dataset.speaker = String(state.currentSpeaker);
     else delete state.ui.panel.dataset.speaker;
+    syncSpeakerName();
+  }
+
+  /** v1.12: the speaker's name above the word (conversation mode, names on). */
+  function syncSpeakerName() {
+    const label = state.ui?.speakerName;
+    if (!label) return;
+    const name = state.conversationMode && state.speakerNames && !karaokeActive() ? state.currentSpeakerName : '';
+    if (label.textContent !== name) label.textContent = name;
+    label.hidden = !name;
+  }
+
+  /** v1.12: speaker colours 3 and 4. */
+  function setSpeakerColor(slot, value, save = true) {
+    if (!/^#[0-9a-f]{6}$/i.test(String(value))) return;
+    const key = slot === 3 ? 'speakerThreeColor' : 'speakerFourColor';
+    const word = slot === 3 ? 'three' : 'four';
+    state[key] = String(value).toLowerCase();
+    if (!state.ui) return;
+    state.ui.panel.style.setProperty(`--speaker-${word}-color`, state[key]);
+    state.ui.panel.style.setProperty(`--speaker-${word}-contrast`, E.readableForeground(state[key]));
+    const input = slot === 3 ? state.ui.speakerThreeColor : state.ui.speakerFourColor;
+    if (input.value !== state[key]) input.value = state[key];
+    if (save) savePreferencesSoon();
+  }
+
+  /** v1.12: how many speaker colours conversation mode cycles through (2-4). */
+  function setSpeakerCount(count) {
+    state.speakerCount = [2, 3, 4].includes(count) ? count : 2;
+    speakerTracker.count = state.speakerCount;
+    diag('setting', { speakerCount: state.speakerCount });
+    reparseTracks();
+    syncConversationUi();
+    savePreferencesSoon();
   }
 
   // v1.9 suggestions: offer Conversation mode when captions mark speaker
@@ -1948,7 +2256,7 @@
     if (!state.ui) return;
     hideToast();
     state.ui.suggest.dataset.kind = kind;
-    state.ui.suggestText.textContent = message;
+    state.ui.suggestText.textContent = t(message);
     state.ui.suggest.hidden = false;
     keepSatellitesInVideo();
     diag('suggest', { kind });
@@ -1987,7 +2295,7 @@
     state.captionStreamSpeakers = [];
     state.queueSpeakers = [];
     state.manualHistorySpeakers = [];
-    applySpeaker(1);
+    applySpeaker(1, '');
   }
 
   // v1.3: four photo-negative effects. All are drawn by one light-DOM overlay
@@ -2240,6 +2548,7 @@
 
   function setStatus(message) {
     if (!state.ui) return;
+    message = t(message);
     if (state.ui.status.textContent === message) return;
     state.ui.status.textContent = message;
     keepSatellitesInVideo(['status']);
@@ -2297,7 +2606,7 @@
 
     // Snapshot the visible caption without replaying it through the previous
     // timing engine. In block mode, seed the main interpolation timeline once.
-    const currentText = getCaptionText();
+    const currentText = E.replaceSoundCues(E.replaceMusicCues(getCaptionText())); // v1.12: same cleaning as addCaptionCue
     const currentTokens = E.glueSpeakerMarks(E.tokenize(currentText));
     state.lastCueTokens = currentTokens;
     state.lastCueText = currentText;
@@ -2426,8 +2735,9 @@
   // ---------------------------------------------------------------------------
   function showToast(message, withUndo) {
     if (!state.ui) return;
-    state.ui.toastText.textContent = message;
+    state.ui.toastText.textContent = t(message);
     state.ui.toastUndo.hidden = !withUndo;
+    state.toastUndoAction = typeof withUndo === 'function' ? withUndo : null;
     state.ui.toast.hidden = false;
     keepSatellitesInVideo();
     if (state.toastTimer) clearTimeout(state.toastTimer);
@@ -2459,7 +2769,7 @@
     ui.cadenceSettings.hidden = !(choice === 'auto' || choice === 'cadence');
     ui.blockSettings.hidden = !(choice === 'auto' || choice === 'block');
     ui.manualSettings.hidden = choice !== 'manual';
-    ui.timingHelp.textContent = TIMING_HELP[choice] || TIMING_HELP.auto;
+    ui.timingHelp.textContent = t(TIMING_HELP[choice] || TIMING_HELP.auto);
     ui.cadenceHeading.textContent = choice === 'auto' ? 'When captions appear word by word' : 'Word-by-word captions';
     ui.blockHeading.textContent = choice === 'auto' ? 'When captions arrive as whole phrases' : 'Phrase captions (block interpolation)';
     ui.speed.disabled = false;
@@ -2481,13 +2791,13 @@
     if (state.shadow?.activeElement !== ui.dockPace) ui.dockPace.value = sliderValue;
     if (state.shadow?.activeElement !== ui.blockBaseline) ui.blockBaseline.value = String(state.blockBaselineWpm);
     ui.paceValue.textContent = `${wpm} wpm`;
-    ui.dockPace.setAttribute('aria-valuetext', `${wpm} words per minute`);
+    ui.dockPace.setAttribute('aria-valuetext', t('{wpm} words per minute', { wpm }));
     ui.blockBaselineValue.textContent = `${state.blockBaselineWpm} WPM`;
     const learning = paceLearningActive();
     ui.paceAuto.setAttribute('aria-pressed', String(learning));
-    ui.paceAuto.title = learning
+    ui.paceAuto.title = t(learning
       ? "Following the speaker's pace. Drag the pace to set it yourself."
-      : "Pace held where you set it. Press to follow the speaker's pace again.";
+      : "Pace held where you set it. Press to follow the speaker's pace again.");
   }
 
   /**
@@ -2570,11 +2880,11 @@
 
   function syncToggleControls() {
     if (!state.ui) return;
-    state.ui.toggle.textContent = state.enabled ? 'Fovea ON' : 'Fovea OFF';
+    state.ui.toggle.textContent = t(state.enabled ? 'Fovea ON' : 'Fovea OFF');
     state.ui.toggle.setAttribute('aria-pressed', String(state.enabled));
     if (state.playerButton) {
       state.playerButton.setAttribute('aria-pressed', String(state.enabled));
-      const label = state.enabled ? 'Turn off Fovea caption reader' : 'Turn on Fovea caption reader';
+      const label = t(state.enabled ? 'Turn off Fovea caption reader' : 'Turn on Fovea caption reader');
       state.playerButton.setAttribute('aria-label', label);
       state.playerButton.setAttribute('title', `${label} (Alt+Shift+F)`);
     }
@@ -2588,6 +2898,7 @@
   // ---------------------------------------------------------------------------
   function setNotice(message) {
     if (!state.ui) return;
+    message = t(message);
     state.ui.status.textContent = message;
     state.ui.status.classList.add('notice');
     keepSatellitesInVideo(['status']);
@@ -2603,12 +2914,14 @@
     const cc = SOURCE.captionsState(state.player);
     const shorts = state.pageKind === 'shorts';
     if (cc === 'unavailable') {
+      if (SOURCE.messages?.unavailable) { setNotice(SOURCE.messages.unavailable); return true; }
       setNotice(shorts
         ? 'This Short has no captions, so there is nothing to read.'
         : 'This video has no captions, so there is nothing to read.');
       return true;
     }
     if (cc === 'off') {
+      if (SOURCE.messages?.off) { setNotice(SOURCE.messages.off); return true; }
       setNotice(shorts
         ? 'Captions are off. Turn them on from the ⋮ menu → Captions.'
         : 'Captions are off. Turn on CC (press C) to read along.');
@@ -2678,6 +2991,7 @@
     startKaraokeLoop();
     state.trackDisplayedKey = '';
     startTrackLoop();
+    syncSecondLanguage();
     readCurrentCaption();
   }
 
@@ -2709,6 +3023,7 @@
     stopExperimentalLoop();
     stopKaraokeLoop();
     stopTrackLoop();
+    syncSecondLanguage();
     if (state.negativeOverlay) state.negativeOverlay.style.display = 'none';
     syncNegativeHighlight();
   }
@@ -2726,6 +3041,8 @@
     state.ui.orp.textContent = '•';
     state.ui.after.textContent = '';
     state.ui.currentWord.dataset.empty = 'true';
+    delete state.ui.currentWord.dataset.cue;
+    delete state.ui.currentWord.dataset.emphasis;
     delete state.ui.panel.dataset.gap;
     state.ui.srCurrent.textContent = '';
     state.pauseDisplayed = false;
@@ -2778,7 +3095,11 @@
     const selection = selectFocusFrom(source);
     if (!selection || !selection.word) return false;
     // v1.9: the focus word's speaker, when the source knows it.
-    if (Array.isArray(source.speakers)) applySpeaker(source.speakers[selection.focusIndex]);
+    if (Array.isArray(source.speakers)) {
+      const speaker = source.speakers[selection.focusIndex];
+      const name = Array.isArray(source.names) ? source.names[selection.focusIndex] : speakerTracker.nameOf(speaker);
+      applySpeaker(speaker, name);
+    }
     displayWord(selection.word, selection);
     diag('display', {
       focusOffset: focusPolicy().offset,
@@ -2827,7 +3148,10 @@
     const context = state.currentPeripheralContext || {};
     const values = [context.leftFar, context.leftNear, context.rightNear, context.rightFar];
     state.ui.ghosts.forEach((element, index) => {
-      element.textContent = values[index] || '';
+      // v1.12: a sound cue beside the word shows as its icon (or plain text).
+      const value = values[index] || '';
+      const cue = E.soundCueToken(value);
+      element.textContent = cue ? (state.expressive ? cue.icon : E.plainSoundCue(value)) : value;
     });
   }
 
@@ -2877,7 +3201,7 @@
   function addCaptionCue(rawText) {
     if (!state.enabled || !rawText) return;
     // v1.7: "[Music]" and similar cues are shown as notes, never as text.
-    const text = E.replaceMusicCues(rawText);
+    const text = E.replaceSoundCues(E.replaceMusicCues(rawText)); // v1.12: sound cues become one token each
     // v1.9: a lone ">>" travels with the next word through the caption diff.
     const nextTokens = E.glueSpeakerMarks(E.tokenize(text));
     if (!nextTokens.length) return;
@@ -3018,6 +3342,7 @@
     if (state.experimental.timedEnabled) scanExperimentalTextTracks();
     if (state.timingMode === 'block' && !state.paused) renderBlockMainReader();
     renderExperimentalLanes(false);
+    renderSecondLine();
   }
 
   function unbindExperimentalTextTracks() {
@@ -3405,6 +3730,7 @@
   // and videos without a track keep the caption-by-caption behaviour.
   // ---------------------------------------------------------------------------
   const trackCache = new Map();        // videoId -> parsed track (newest last, at most 6)
+  const trackLanguages = new Map();    // v1.12: "videoId|lang" -> parsed track (at most 8)
   let lyricsKaraoke = null;            // { track, budget, karaoke }
   let lyricsBudgetCheckedAt = 0;
 
@@ -3418,26 +3744,23 @@
     if (!data || data.source !== 'fovea-track-hook' || data.type !== 'track') return;
     const raw = data.track;
     if (!raw || typeof raw.videoId !== 'string' || !raw.videoId || !raw.json) return;
-    let parsed;
-    try {
-      parsed = E.parseCaptionTrack(raw.json);
-    } catch (_) {
-      return;
-    }
-    if (!parsed.words.length) return;
-    const entry = {
+    const entry = parseTrackEntry({
       videoId: raw.videoId.slice(0, 32),
       lang: String(raw.lang || '').slice(0, 16),
       kind: raw.kind === 'asr' ? 'asr' : 'uploaded',
-      words: parsed.words,
-      wordTimed: parsed.wordTimed,
-      blocks: parsed.blocks,
-      speakerChanges: parsed.speakerChanges || 0,
-      lyricLines: parsed.lyricLines || 0
-    };
+      translated: Boolean(raw.translated),
+      json: raw.json
+    });
+    if (!entry) return;
     trackCache.delete(entry.videoId);
     trackCache.set(entry.videoId, entry);
     while (trackCache.size > 6) trackCache.delete(trackCache.keys().next().value);
+    // v1.12: every language of a video is kept (the newest is the one being
+    // read; another one can be the second language).
+    const langKey = `${entry.videoId}|${entry.lang}`;
+    trackLanguages.delete(langKey);
+    trackLanguages.set(langKey, entry);
+    while (trackLanguages.size > 8) trackLanguages.delete(trackLanguages.keys().next().value);
     diag('track', {
       words: entry.words.length,
       blocks: entry.blocks,
@@ -3446,7 +3769,134 @@
       lang: entry.lang,
       current: entry.videoId === currentVideoId()
     });
-    if (entry.videoId === currentVideoId()) onTrackChanged();
+    if (entry.videoId === currentVideoId()) {
+      onTrackChanged();
+      syncSecondLanguage();
+    }
+  }
+
+  /** Parse a caption track the player downloaded; null when it has no words. */
+  function parseTrackEntry(base) {
+    let parsed;
+    let lines;
+    try {
+      parsed = E.parseCaptionTrack(base.json, { speakerCount: state.speakerCount });
+      lines = E.parseCaptionLines(base.json);
+    } catch (_) {
+      return null;
+    }
+    if (!parsed.words.length) return null;
+    return {
+      ...base,
+      words: parsed.words,
+      lines,
+      wordTimed: parsed.wordTimed,
+      blocks: parsed.blocks,
+      speakerChanges: parsed.speakerChanges || 0,
+      lyricLines: parsed.lyricLines || 0
+    };
+  }
+
+  /** v1.12: parse the kept tracks again (the number of speaker colours changed). */
+  function reparseTracks() {
+    for (const [key, entry] of trackLanguages) {
+      const fresh = parseTrackEntry(entry);
+      if (!fresh) continue;
+      trackLanguages.set(key, fresh);
+      if (trackCache.get(entry.videoId) === entry) trackCache.set(entry.videoId, fresh);
+    }
+    if (trackCache.has(currentVideoId())) onTrackChanged();
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.12 dual language. YouTube's player downloads one caption track per
+  // language the viewer picks. The newest is the one being read; the newest
+  // other language of the same video is shown as a line under the reader.
+  // ---------------------------------------------------------------------------
+  let secondLineKey = '';
+
+  function secondTrack() {
+    const primary = trackCache.get(currentVideoId());
+    if (!primary) return null;
+    let found = null;
+    for (const entry of trackLanguages.values()) {
+      if (entry.videoId === primary.videoId && entry.lang !== primary.lang) found = entry;
+    }
+    return found;
+  }
+
+  function uiLocale() {
+    return activeLocale || 'en';
+  }
+
+  function syncSecondLanguage() {
+    if (!state.ui) return;
+    const primary = trackCache.get(currentVideoId()) || null;
+    const second = state.secondLanguage ? secondTrack() : null;
+    const status = state.ui.secondLanguageStatus;
+    if (!state.secondLanguage) status.textContent = '';
+    else if (!primary) status.textContent = t('Waiting for captions. Turn on CC and pick a language in YouTube\'s subtitles menu.');
+    else if (!second) status.textContent = t('Reading {lang}. Now pick a second language in YouTube\'s subtitles menu (or Auto-translate).', { lang: E.languageName(primary.lang, uiLocale()) || primary.lang });
+    else status.textContent = t('Reading {lang}, with {second} underneath.', { lang: E.languageName(primary.lang, uiLocale()) || primary.lang, second: E.languageName(second.lang, uiLocale()) || second.lang });
+    if (!second || !state.enabled) {
+      state.ui.secondLine.hidden = true;
+      state.ui.secondLine.textContent = '';
+      secondLineKey = '';
+      return;
+    }
+    state.ui.secondLine.lang = second.lang;
+    renderSecondLine();
+  }
+
+  /** The second language's line at the video's time (called on timeupdate and track changes). */
+  function renderSecondLine() {
+    if (!state.ui || !state.enabled || !state.secondLanguage) return;
+    const second = secondTrack();
+    if (!second || !state.video) return;
+    const line = E.lineAt(second.lines, (Number(state.video.currentTime) || 0) + readAheadSeconds());
+    const key = line ? `${second.lang}|${line.start}` : '';
+    if (key === secondLineKey) return;
+    secondLineKey = key;
+    state.ui.secondLine.textContent = line ? line.text : '';
+    state.ui.secondLine.hidden = !line;
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.12 transcript download (the track the player downloaded, kept in this tab).
+  // ---------------------------------------------------------------------------
+  function saveTextFile(text, fileName, type = 'text/plain') {
+    const blob = new Blob([text], { type: `${type};charset=utf-8` });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function safeFilePart(value) {
+    return String(value || '').normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  }
+
+  function downloadTranscript() {
+    const primary = trackCache.get(currentVideoId());
+    if (!primary || !primary.lines?.length) {
+      setStatus(t('No transcript yet: turn on captions (CC) and let the video play for a moment. Live streams have none.'));
+      return;
+    }
+    const second = state.secondLanguage ? secondTrack() : null;
+    const title = String(document.title || '').replace(/\s*-\s*YouTube\s*$/i, '').trim();
+    const text = E.transcriptText({
+      title,
+      lang: E.languageName(primary.lang, 'en') || primary.lang,
+      lines: primary.lines,
+      second: second ? second.lines : null,
+      secondLang: second ? (E.languageName(second.lang, 'en') || second.lang) : ''
+    });
+    saveTextFile(text, `fovea-transcript-${safeFilePart(title) || primary.videoId}-${safeFilePart(primary.lang) || 'captions'}.txt`);
+    setStatus(t('Transcript saved ({count} lines)', { count: primary.lines.length }));
   }
 
   /** The whole caption track for this video, when it can be used now. */
@@ -3467,7 +3917,7 @@
   }
 
   function readAheadLabel() {
-    return state.readAheadMs > 0 ? `${state.readAheadMs} ms` : 'Off';
+    return state.readAheadMs > 0 ? `${state.readAheadMs} ms` : t('Off');
   }
 
   function onTrackChanged() {
@@ -3527,7 +3977,7 @@
     // A window around the word: the focus rule never needs more than 2 each side.
     const from = Math.max(0, index - 4);
     const slice = track.words.slice(from, index + 5);
-    const source = { words: slice.map((item) => item.word), speakers: slice.map((item) => item.speaker || 1), activeIndex: index - from };
+    const source = { words: slice.map((item) => item.word), speakers: slice.map((item) => item.speaker || 1), names: slice.map((item) => item.name || ''), activeIndex: index - from };
     state.focusSource = source;
     if (!showFocus(source, { plannedTime: word.time, plannedSource: 'track' })) return;
     const early = state.readAheadMs > 0 ? ` · words ${state.readAheadMs} ms early` : '';
@@ -3655,9 +4105,10 @@
     const label = ui.karaokeChoices.find((item) => item.dataset.karaokeChoice === choice)?.textContent || 'Off';
     ui.karaokeToggle.dataset.on = String(active);
     ui.karaokeToggle.dataset.mode = active ? 'karaoke' : choice;
-    const modeLabel = active ? `Karaoke: ${label}` : choice === 'conversation' ? 'Conversation mode' : 'Normal reader';
-    ui.karaokeToggle.setAttribute('aria-label', `Mode: ${modeLabel}`);
-    ui.karaokeToggle.title = choice === 'off' ? 'Mode: karaoke or conversation' : `Mode: ${modeLabel}`;
+    const modeLabel = active ? t('Karaoke: {style}', { style: label }) : t(choice === 'conversation' ? 'Conversation mode' : 'Normal reader');
+    ui.karaokeToggle.setAttribute('aria-label', t('Mode: {mode}', { mode: modeLabel }));
+    ui.karaokeToggle.title = choice === 'off' ? t('Mode: karaoke or conversation') : t('Mode: {mode}', { mode: modeLabel });
+    syncSpeakerName();
     ui.karaokeChoices.forEach((item) => item.setAttribute('aria-checked', String(item.dataset.karaokeChoice === choice)));
     ui.karaokeOn.checked = state.karaokeOn;
     ui.karaokeStyle.value = state.karaokeStyle;
@@ -4367,7 +4818,7 @@
     state.boxResizing = true;
     ui.panel.classList.add('box-resizing');
     ui.resizeBar.hidden = false;
-    ui.ghostWindow.setAttribute('aria-label', RESIZE_LABEL);
+    ui.ghostWindow.setAttribute('aria-label', t(RESIZE_LABEL));
     syncBoxControls();
     keepSatellitesInVideo();
     ui.ghostWindow.focus({ preventScroll: true });
@@ -4381,7 +4832,7 @@
     if (!ui) return;
     ui.panel.classList.remove('box-resizing');
     ui.resizeBar.hidden = true;
-    ui.ghostWindow.setAttribute('aria-label', READER_LABEL);
+    ui.ghostWindow.setAttribute('aria-label', t(READER_LABEL));
     keepSatellitesInVideo();
     if (announce) {
       setStatus(state.boxSize === 'auto'
@@ -4675,16 +5126,44 @@
     // recognition character instead of the whole token.
     if (E.isMusicToken(token)) {
       // v1.7: music (a [Music] cue or a lyric's ♪) shows three notes.
-      state.ui.srCurrent.textContent = state.announceWords ? 'Music' : '';
+      state.ui.srCurrent.textContent = state.announceWords ? t('Music') : '';
       state.ui.before.textContent = '';
       state.ui.orp.textContent = '';
       state.ui.after.textContent = '';
       state.ui.currentWord.dataset.empty = 'true';
+      delete state.ui.currentWord.dataset.cue;
+      delete state.ui.currentWord.dataset.emphasis;
       state.ui.panel.dataset.gap = 'notes';
       syncNegativeHighlight();
       return;
     }
-    const parts = E.splitForOrp(token);
+    // v1.12 expressive captions: a sound cue shows its icon in the focus
+    // spot with its words small beside it; with expressive captions off it is
+    // shown as plain text ("[Applause]") as before.
+    const cue = E.soundCueToken(token);
+    noteCaptionWord(cue ? '' : token);
+    syncCaptionDirection();
+    if (cue && state.expressive) {
+      state.ui.srCurrent.textContent = state.announceWords ? cue.label : '';
+      state.ui.before.textContent = '';
+      state.ui.orp.textContent = cue.icon;
+      state.ui.after.textContent = cue.label;
+      state.ui.currentWord.dataset.cue = 'true';
+      delete state.ui.currentWord.dataset.empty;
+      delete state.ui.currentWord.dataset.emphasis;
+      delete state.ui.panel.dataset.gap;
+      fitCurrentWord();
+      syncNegativeHighlight();
+      return;
+    }
+    delete state.ui.currentWord.dataset.cue;
+    const shown = cue ? E.plainSoundCue(token) : token;
+    if (cue) state.ui.srCurrent.textContent = state.announceWords ? shown : '';
+    const emphasis = state.expressive ? E.wordEmphasis(shown, capsShare()) : null;
+    if (emphasis) state.ui.currentWord.dataset.emphasis = emphasis;
+    else delete state.ui.currentWord.dataset.emphasis;
+    // v1.12: splitForDisplay keeps joined scripts (Arabic) joined across the focus letter.
+    const parts = E.splitForDisplay(shown);
     state.ui.before.textContent = parts.before;
     state.ui.orp.textContent = parts.orp || '•';
     state.ui.after.textContent = parts.after;
@@ -4693,6 +5172,39 @@
     delete state.ui.panel.dataset.gap;
     fitCurrentWord();
     syncNegativeHighlight();
+  }
+
+  // v1.12: recent words, to tell shouting from captions written all in
+  // capitals, and to follow right-to-left captions.
+  const recentCaps = [];
+  const captionDirection = E.createDirectionTracker();
+
+  function noteCaptionWord(token) {
+    if (!token || !/\p{L}/u.test(token)) return;
+    recentCaps.push(E.isAllCaps(token) ? 1 : 0);
+    if (recentCaps.length > 30) recentCaps.shift();
+    captionDirection.note(token);
+  }
+
+  function capsShare() {
+    // Too few words to judge: count the caption line itself as the sample.
+    if (recentCaps.length < 6) return 0;
+    return recentCaps.reduce((a, b) => a + b, 0) / recentCaps.length;
+  }
+
+  /** The reader mirrors for right-to-left captions (Arabic, Hebrew, Persian, Urdu...). */
+  function syncCaptionDirection() {
+    if (!state.ui) return;
+    const track = trackCache.get(currentVideoId());
+    if (track && E.isRtlLanguage(track.lang) && captionDirection.direction !== 'rtl') captionDirection.set('rtl');
+    const dir = captionDirection.direction;
+    if (state.ui.ghostWindow.getAttribute('dir') !== dir) state.ui.ghostWindow.setAttribute('dir', dir);
+    if (state.ui.karaoke.getAttribute('dir') !== dir) state.ui.karaoke.setAttribute('dir', dir);
+  }
+
+  function resetCaptionWords() {
+    recentCaps.length = 0;
+    captionDirection.reset();
   }
 
   /**
@@ -4794,7 +5306,7 @@
       state.ui.panel.dataset.gap = 'dots';
       state.ui.currentWord.dataset.empty = 'true';
     }
-    if (state.announceWords) state.ui.srCurrent.textContent = 'Pause while waiting for the next caption';
+    if (state.announceWords) state.ui.srCurrent.textContent = t('Pause while waiting for the next caption');
     setStatus('Caption gap · waiting for the next YouTube update');
     refreshGhostWindow();
     if (state.negativeOverlay) state.negativeOverlay.style.display = 'none';
@@ -4844,6 +5356,7 @@
     state.timer = null;
     state.cadenceTimer = null;
     state.pendingCadence = [];
+    resetCaptionWords();
     clearWord();
   }
 
@@ -4853,11 +5366,11 @@
     const isPaused = video.paused;
     const isMuted = video.muted || video.volume === 0;
     // v1.2: icon buttons. The accessible name and tooltip carry the action.
-    const playLabel = isPaused ? 'Play video' : 'Pause video';
+    const playLabel = t(isPaused ? 'Play video' : 'Pause video');
     state.ui.playToggle.dataset.state = isPaused ? 'paused' : 'playing';
     state.ui.playToggle.setAttribute('aria-label', playLabel);
     state.ui.playToggle.title = playLabel;
-    const muteLabel = isMuted ? 'Unmute video' : 'Mute video';
+    const muteLabel = t(isMuted ? 'Unmute video' : 'Mute video');
     state.ui.muteToggle.dataset.state = isMuted ? 'muted' : 'sound';
     state.ui.muteToggle.setAttribute('aria-label', muteLabel);
     state.ui.muteToggle.title = muteLabel;
@@ -4875,7 +5388,7 @@
     if (video.paused) {
       const playPromise = video.play();
       if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => setStatus('Chrome blocked playback. Use the YouTube player controls.'));
+        playPromise.catch(() => setStatus('The browser blocked playback. Use the YouTube player controls.'));
       }
     } else {
       video.pause();
@@ -5035,7 +5548,8 @@
     state.playerObserver.observe(player, { childList:true, subtree:true });
     attachCaptionObserver();
     ensurePlayerButton();
-    if (state.readerOn) startReader();
+    // v1.12: an adapter can ask to start off on every page (web video test build).
+    if (state.readerOn && SOURCE.autoStart !== false) startReader();
     syncToggleControls();
   }
 
@@ -5062,6 +5576,7 @@
       resetExperimentalTimelines();
       beginAutoTimingForVideo();
       onTrackChanged(); // v1.8: the new video may already have its track
+      syncSecondLanguage();
       if (state.experimental.timedEnabled) attachExperimentalTextTracks();
       // A new video may carry a different caption cue layout. Re-snapshot its
       // first stable native-caption position unless the viewer chose a manual

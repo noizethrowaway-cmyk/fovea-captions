@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Fovea Captions"
+  },
+  "extDescription": {
+    "message": "Lisez les sous-titres YouTube un mot à la fois, avec une lettre de fixation mise en évidence et un rythme calme et réglable."
+  },
+  "actionTitle": {
+    "message": "Fovea : activer ou désactiver le lecteur de sous-titres"
+  },
+  "commandToggle": {
+    "message": "Activer ou désactiver le lecteur de sous-titres Fovea"
+  }
+}

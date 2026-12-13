@@ -1,5 +1,32 @@
 # Changelog
 
+## v1.12.0 — expressive captions, more speakers, two languages, transcripts, profiles, Spanish and French
+
+From the owner's picks of the enhancement ideas (D, E, F, G, H, J, L, M).
+
+### Added
+
+- **Expressive captions** (Settings → Look, on by default). A shouted word in capitals, or a word ending in "!", lands 20% bigger. Captions written all in capitals never count as shouting. Sound cues get an icon in the focus spot with their words small beside it: [Applause] 👏, (laughs) 😄, [crowd cheering] 🙌, [door knocks] 🚪, [phone ringing] 📞, [inaudible] 💬 and about 25 more. A cue of several words ("[crowd cheering]") is now one item instead of two half-bracketed words. Karaoke still skips cues. Untick it to see cues as plain text.
+- **More speaker colours and speaker names** (Conversation mode). **Speaker colours**: 2 (as before), 3 or 4, each with its own colour (the third and fourth default to Okabe–Ito yellow and reddish purple). An unnamed ">>" change moves on to the next colour in turn. When captions name the speaker ("JOHN:", or "John:" after ">>"), that person keeps the same colour every time, and their name shows in a small label above the word (Settings → Look → **Show the speaker's name**).
+- **Second language** (Settings → Reading → Second language), for language learners. In YouTube's subtitles menu, pick one language and then another (or Auto-translate). YouTube's player downloads each one; Fovea keeps both in the tab, reads the newest, and shows the other as a line under the reader, in time with the video. A short line in Settings says which languages are in use. Fovea still never requests captions itself.
+- **Download transcript** (Settings → Reading → Transcript): saves the video's captions as a .txt file with times ("[1:15] ..."), from the track the player already downloaded. With a second language on, its lines follow each line. Saved on your computer only.
+- **Quick setup profiles** (a new first section in Settings): **Dyslexia friendly**, **Low vision**, **Fast reader** and **Calm**. Each changes a handful of settings and keeps the rest; a note with **Undo** puts everything back. They are starting points, not treatments.
+- **Save settings to a file / Load settings from a file** (Settings footer): a small JSON file, to move your setup to another browser or share it. Loaded files are fully validated (unknown or invalid values fall back to defaults) and offer Undo.
+- **Interface language** (Settings → Accessibility): English, Spanish (Español) or French (Français), or the browser's language (the default). Every setting, button, label, note and status line is translated, and screen readers are told the language. The extension's store name and description are translated too (`_locales`). The translations are Claude's; native-speaker review is welcome.
+- **Right-to-left captions**: Arabic, Hebrew, Persian, Urdu and other right-to-left captions mirror the reader (previous words on the right, the focus letter's sides swapped), and joined scripts such as Arabic keep their letters joined on either side of the focus letter. The direction follows the words (one English name does not flip it) or the caption track's language.
+- **Web video test build** (separate zip, not for the stores): Fovea on other sites' own HTML5 videos with standard subtitle tracks (WebVTT), such as many course, school and conference sites. It starts off on each page and shows a floating Fovea button over the video. WebVTT voice tags (<v Mary>) become named speakers. Because it runs on all sites, Chrome shows a broader permission warning; the store build is unchanged.
+- **Packaging script** `tools/package.py` makes the store zip (Chrome Web Store and Microsoft Edge Add-ons take the same file), the unpacked-folder zip, and the web video test zip.
+
+### Changed
+
+- The default Outline and shadow (78%) is no longer rounded to 80% when settings are loaded.
+- Text that said "Chrome" ("Saved to your Chrome profile", "Chrome blocked playback") now says "browser", ready for Edge and other browsers.
+- track-hook.js keeps one copy of the caption track per video and language (was per video), up to 8.
+
+### Not changed
+
+Store build permissions (`storage` only), YouTube only, no network requests of Fovea's own, caption text never stored or uploaded (a transcript is saved only when you press Download, to your own computer). Every v1.11 setting keeps its value; the new settings start at their defaults (expressive captions on, 2 speaker colours, names shown, second language off, interface language from the browser).
+
 ## v1.11.0 — a reader box you can move sideways and resize
 
 From the owner's use: the draggable reader spanned the whole width of the video, so it could only move up and down. Moving the captions to one side, out of the way of what you are watching, was not possible.

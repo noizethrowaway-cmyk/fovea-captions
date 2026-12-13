@@ -1,5 +1,5 @@
 /*
- * Fovea v1.8: caption-track hook. Runs in the YouTube page itself (Manifest V3
+ * Fovea v1.8 (v1.12: one copy per language): caption-track hook. Runs in the YouTube page itself (Manifest V3
  * "world": "MAIN"), before the page's own scripts.
  *
  * When captions are on, YouTube's player downloads the whole caption track
@@ -34,17 +34,19 @@
     try { params = new URL(url, location.href).searchParams; } catch (_) { return; }
     const entry = {
       videoId: params.get('v') || '',
-      lang: params.get('lang') || params.get('tlang') || '',
+      // v1.12: a translated track (Auto-translate) is in its target language.
+      lang: params.get('tlang') || params.get('lang') || '',
       kind: params.get('kind') || '',
       translated: params.has('tlang'),
       receivedAt: Date.now(),
       json
     };
     if (!entry.videoId) return;
-    const same = cache.findIndex((item) => item.videoId === entry.videoId);
+    // v1.12: one copy per video and language (dual-language mode needs two).
+    const same = cache.findIndex((item) => item.videoId === entry.videoId && item.lang === entry.lang);
     if (same !== -1) cache.splice(same, 1);
     cache.push(entry);
-    while (cache.length > 6) cache.shift();
+    while (cache.length > 8) cache.shift();
     post(entry);
   }
 

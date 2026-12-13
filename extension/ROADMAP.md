@@ -25,12 +25,14 @@ Planned separately. The engine, focus selector, renderer and settings do not kno
 
 1. Tune from real diagnostics logs: caption-delivery styles per video type, the correction heuristic, block pace bounds, default delays.
 2. Hide the reader when the player scrolls out of view.
-3. Translated interface text through Chrome's `_locales`.
+3. ~~Translated interface text~~ Done in v1.12 (Spanish and French; more languages are one dictionary file each, `i18n-<code>.js`).
 
 ## Other ideas
 
 - Embedded YouTube players on other sites, and the miniplayer.
 - Shorts: turning captions on through the Short's ⋮ menu if clicking the player's hidden CC button does not work on real Shorts.
-- Firefox and Edge builds (same Manifest V3 code with small changes).
+- Firefox build (same Manifest V3 code with small changes): add `"scripts": ["background.js"]` beside `service_worker`, `browser_specific_settings.gecko` (id, `strict_min_version` 140, `data_collection_permissions: { required: ["none"] }`), then test and submit to addons.mozilla.org. Edge takes the Chrome store zip as it is (v1.12).
+- Web video (v1.12 test build): if testing goes well, offer it in the store build as an opt-in, asking for each site's permission at the moment it is turned on (optional host permissions) instead of all sites up front.
+- More interface languages (German, Portuguese, Arabic with a right-to-left settings panel).
 - Chrome Web Store listing: screenshots, store description, privacy disclosure (see `PRIVACY.md`).
 - Hooking into YouTube's own captions settings menu was considered; the eye button sits beside CC instead, because the settings menu's internals change often and are fragile to modify.

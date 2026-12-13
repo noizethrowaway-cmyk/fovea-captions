@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Fovea Captions"
+  },
+  "extDescription": {
+    "message": "Read YouTube captions one focused word at a time, with a highlighted focus letter and calm, adjustable timing."
+  },
+  "actionTitle": {
+    "message": "Fovea: turn the caption reader on or off"
+  },
+  "commandToggle": {
+    "message": "Turn the Fovea caption reader on or off"
+  }
+}

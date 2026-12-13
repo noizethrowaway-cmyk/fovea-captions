@@ -1,15 +1,15 @@
-# Fovea Captions v1.11.0
+# Fovea Captions v1.12.0
 
-Fovea is a Chrome extension that turns YouTube's own closed captions into a calm, one-word-at-a-time reading display. Each word sits in a fixed spot with one highlighted focus letter, so your eyes do not have to scan along a subtitle line. Optional neighbouring words give context.
+Fovea is a browser extension (Chrome and Microsoft Edge) that turns YouTube's own closed captions into a calm, one-word-at-a-time reading display. Each word sits in a fixed spot with one highlighted focus letter, so your eyes do not have to scan along a subtitle line. Optional neighbouring words give context.
 
 Fovea is the Claude iteration of the earlier **Rhylo Captions v1.0** prototype. Every v1.0 feature is kept. v1.2 adds a short-form caption look (bold outlined words, as on TikTok, Reels and Shorts), with the earlier look still available as **Classic**; see `CHANGELOG.md` for what changed.
 
 ## Install (unpacked, developer mode)
 
-1. Unzip `Fovea_Captions_Chrome_Extension_v1.11.0.zip`.
+1. Unzip `Fovea_Captions_Chrome_Extension_v1.12.0.zip`.
 2. Open `chrome://extensions` and turn on **Developer mode** (top right).
 3. If an older Fovea or Rhylo copy is loaded, turn it off or remove it so two readers do not run at once.
-4. Click **Load unpacked** and choose the `fovea-captions-extension-v1.11` folder (the one containing `manifest.json`).
+4. Click **Load unpacked** and choose the `fovea-captions-extension-v1.12` folder (the one containing `manifest.json`).
 5. Refresh any open YouTube tabs.
 
 To update later, replace the folder and click the reload arrow on the extension's card, then refresh YouTube tabs.
@@ -83,9 +83,28 @@ When captions are on, YouTube's player downloads the whole caption track for the
 - **Karaoke** draws from the track: the full line and the next line are on screen before they are sung, and on Stage the next line eases up into place when its time comes.
 - Not on live streams, during ads, or with **Use the whole caption track** off: those use the captions on screen as before.
 
-### Conversation mode (v1.9)
+### Conversation mode (v1.9, more speakers and names in v1.12)
 
-Captions mark a new person speaking with ">>" (and uploaded subtitles often start each line of dialogue with a dash). With **Conversation mode** on, the focus letter swaps between your focus colour and a second colour at each change, so you can see when someone else starts talking. YouTube does not say who is speaking, so it alternates between two colours. Turn it on from the mode button (the ♪ button) or Settings → Look. Fovea suggests it when a video's captions show speaker changes, and suggests karaoke when they look like a song; switch the suggestions off in Settings → Look.
+Captions mark a new person speaking with ">>" (and uploaded subtitles often start each line of dialogue with a dash). With **Conversation mode** on, the focus letter changes colour at each change, so you can see when someone else starts talking. Turn it on from the mode button (the ♪ button) or Settings → Look. Fovea suggests it when a video's captions show speaker changes, and suggests karaoke when they look like a song; switch the suggestions off in Settings → Look.
+
+- **Speaker colours** (v1.12): 2 (default), 3 or 4. YouTube does not say who is speaking, so an unnamed change moves on to the next colour in turn.
+- **Named speakers** (v1.12): when captions name the speaker ("JOHN:", or "John:" right after ">>"), that person keeps the same colour every time, and **Show the speaker's name** puts their name in a small label above the word.
+
+### Expressive captions (v1.12)
+
+On by default (Settings → Look). A shouted word in capitals, or a word ending in "!", shows 20% bigger; captions written all in capitals never count as shouting. Sound cues show an icon with their words small beside it: [Applause] 👏, (laughs) 😄, [crowd cheering] 🙌, [door knocks] 🚪, [phone ringing] 📞, [inaudible] 💬 and about 25 more. Music cues keep their three notes. Untick it to see cues as plain text.
+
+### Second language and transcripts (v1.12)
+
+- **Second language** (Settings → Reading): for language learners. In YouTube's subtitles menu, pick one language and then another (or Auto-translate). YouTube's player downloads each; Fovea keeps both in the tab, reads the newest, and shows the other as a line under the reader. A note in Settings says which languages are in use. Not on live streams.
+- **Download transcript** (Settings → Reading): saves the captions as a .txt file with times, from the track the player already downloaded; with a second language on, its lines are included. Saved on your computer only.
+
+### Quick setup, settings files and interface language (v1.12)
+
+- **Quick setup** (first section of Settings): **Dyslexia friendly** (OpenDyslexic, caption box, 8% text, each word held a little longer, no motion), **Low vision** (Large print, high-contrast monochrome, yellow focus block, Atkinson Hyperlegible), **Fast reader** (word by word, no hold, words 150 ms early) and **Calm** (no motion, classic look, softer outline, one side word). Each keeps your other settings; **Undo** on the note puts everything back. They are starting points, not treatments.
+- **Save settings to a file / Load settings from a file** (Settings footer): move your setup to another browser or share it. Loaded files are validated and offer Undo.
+- **Interface language** (Settings → Accessibility): the browser's language (default), English, Español or Français.
+- **Right-to-left captions**: Arabic, Hebrew, Persian, Urdu and other right-to-left captions mirror the reader, and Arabic letters stay joined either side of the focus letter.
 
 
 ### Karaoke mode (v1.6, a normal setting from v1.7)
@@ -124,6 +143,9 @@ See `PRIVACY.md`. In short: the only permission is `storage`; Fovea runs only on
 | `manifest.json` | Manifest V3 configuration |
 | `engine.js` | Pure caption, timing, focus, colour, settings and diagnostics logic (unit-tested) |
 | `adapters/youtube.js` | All YouTube-specific page selectors (the only file a new site adapter replaces) |
+| `adapters/html5.js` | v1.12 web video test build only: reads any page's own HTML5 video subtitle tracks |
+| `i18n.js`, `i18n-es.js`, `i18n-fr.js` | v1.12 interface translations (English text to Spanish and French) |
+| `_locales/` | The extension's name and description in English, Spanish and French |
 | `content.js` | Reader overlay, controls, settings UI and page wiring |
 | `background.js` | Toolbar button and keyboard shortcut |
 | `fonts/` | Bundled fonts (Montserrat, Lexend, Atkinson Hyperlegible, Andika, OpenDyslexic) with their SIL Open Font License files |
@@ -132,12 +154,16 @@ See `PRIVACY.md`. In short: the only permission is `storage`; Fovea runs only on
 
 ## Known limitations
 
-- **v1.5 to v1.11 changes are not yet tested on live YouTube** (the owner confirmed with a probe that the whole caption track arrives at the start of a video) (v1.4 was tried live by the owner). All automated browser testing used a mock YouTube page in headless Chromium (see `TESTING.md`); v1.1 was tried live by the owner.
+- **v1.5 to v1.12 changes are not yet tested on live YouTube** (the owner confirmed with a probe that the whole caption track arrives at the start of a video) (v1.4 was tried live by the owner). All automated browser testing used a mock YouTube page in headless Chromium (see `TESTING.md`); v1.1 was tried live by the owner.
 - YouTube's page structure is undocumented and can change; the selectors live in `adapters/youtube.js`.
 - Block interpolation and pace learning are estimates. Fovea cannot tell a pause inside a phrase from slow speech.
 - Caption corrections are detected with a heuristic: if most words stay in place, changed words are treated as corrections and not re-read.
 - Word-by-word timing's delay uses the wall clock, so it does not scale with playback speed (spreading phrases follows the video clock).
 - Fixed reading speed can fall behind fast speech; its queue holds at most 100 words.
+- Second language (v1.12) needs YouTube's player to download both tracks in this tab: if the player reuses a track it already had, pick the other language again. Lines of the two languages are matched by time, not by meaning.
+- Speaker names (v1.12) come only from captions that write them ("JOHN:"); Fovea never identifies voices.
+- The Spanish and French interface (v1.12) was translated by Claude and has not yet been reviewed by native speakers.
+- The web video test build (v1.12) reads standard browser subtitle tracks only; players that draw captions from their own data, and DRM streaming services, are not readable.
 - Livestreams: live auto-captions arrive in 3–5 second chunks. Automatic timing spreads them out word by word (on the owner's logs it switches at the 3rd chunk); a tuned live mode is still planned (`ROADMAP.md`). The miniplayer and embedded players on other sites are not supported.
 - Shorts support (v1.3) is built from research and a mock Short; it has not been tried on real Shorts yet.
 - Andika and OpenDyslexic are bundled for Latin scripts only; other scripts fall back to the default font.

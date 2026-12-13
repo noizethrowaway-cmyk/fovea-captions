@@ -648,7 +648,15 @@
     // v1.9 conversation mode
     conversationMode: { type: 'boolean' },
     speakerTwoColor: { type: 'color' },
-    suggestModes: { type: 'boolean' }
+    suggestModes: { type: 'boolean' },
+    // v1.12
+    expressive: { type: 'boolean' },
+    speakerCount: { type: 'enum', values: [2, 3, 4] },
+    speakerThreeColor: { type: 'color' },
+    speakerFourColor: { type: 'color' },
+    speakerNames: { type: 'boolean' },
+    secondLanguage: { type: 'boolean' },
+    uiLanguage: { type: 'enum', values: ['auto', 'en', 'es', 'fr'] }
   };
 
   function validateSetting(rule, value) {
@@ -677,7 +685,11 @@
     const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     for (const [key, rule] of Object.entries(SETTINGS_SCHEMA)) {
       if (!(key in defaults)) continue;
-      const checked = Object.prototype.hasOwnProperty.call(source, key) ? validateSetting(rule, source[key]) : { ok: false };
+      const has = Object.prototype.hasOwnProperty.call(source, key);
+      // v1.12: a value equal to the default is kept exactly (the default
+      // Outline and shadow, 78%, is not on the slider's 5% steps).
+      if (has && Object.is(source[key], defaults[key])) { out[key] = defaults[key]; continue; }
+      const checked = has ? validateSetting(rule, source[key]) : { ok: false };
       out[key] = checked.ok ? checked.value : defaults[key];
     }
     return out;
@@ -1246,40 +1258,103 @@
   }
 
   /**
-   * Alternate speakers 1 and 2 at each mark. assign(tokens) removes the marks
-   * and returns { words, speakers } with one speaker number per word. Two
-   * marks with no words between them count once, so a mark seen twice (a
-   * caption rolling or being revised) does not swap the colours back.
+   * v1.12: a speaker's name label at the start of their line, as uploaded
+   * subtitles and some live captioners write it: "JOHN:", "MARIA:" (capitals
+   * and a colon), or "John:" straight after a ">>" mark. Returns the name as
+   * written without the colon, or '' when the token is not a name label.
    */
-  function createSpeakerTracker() {
+  const NAME_LABEL_CAPS = /^[\p{Lu}][\p{Lu}\p{M}'’.\-]*[\p{Lu}\p{M}]:$/u;
+  const NAME_LABEL_MIXED = /^[\p{Lu}][\p{Ll}\p{M}'’.\-]+:$/u;
+  function speakerNameLabel(token, afterMark = false, lineStart = afterMark) {
+    const value = String(token || '');
+    if ((lineStart || afterMark) && NAME_LABEL_CAPS.test(value)) return value.slice(0, -1);
+    if (afterMark && NAME_LABEL_MIXED.test(value)) return value.slice(0, -1);
+    return '';
+  }
+
+  /** "JOHN" or "john" -> "John"; "MARY-ANN" -> "Mary-Ann". */
+  function displaySpeakerName(name) {
+    return String(name || '').toLocaleLowerCase().replace(/(^|[\s'’.\-])(\p{L})/gu, (_, sep, ch) => sep + ch.toLocaleUpperCase());
+  }
+
+  /**
+   * Speakers at each mark. assign(tokens) removes the ">>" marks and returns
+   * { words, speakers } with one speaker number per word. Two marks with no
+   * words between them count once, so a mark seen twice (a caption rolling or
+   * being revised) does not swap the colours back.
+   *
+   * v1.9 alternated between two speakers. v1.12: with count 3 or 4 an
+   * unnamed mark moves on to the next colour in turn (1, 2, 3, 1...), and a
+   * name label ("JOHN:") gives that person the same colour every time they
+   * speak. Name labels stay in the words; they are not removed. With the
+   * default count of 2 and no name labels this is exactly the v1.9 tracker.
+   */
+  function createSpeakerTracker(options = {}) {
+    let count = Math.max(2, Math.min(4, Math.round(Number(options.count) || 2)));
     let speaker = 1;
     let wordsSinceChange = 0;
     let changes = 0;
+    let names = new Map();          // name key -> speaker number
+    let slotNames = new Map();      // speaker number -> display name (latest)
+    function moveTo(next, counted) {
+      if (next !== speaker) {
+        speaker = next;
+        if (counted) changes += 1;
+      }
+    }
     function assign(tokens) {
       const words = [];
       const speakers = [];
+      const speakerNames = [];
+      let markPending = false;
+      let lineStart = true;
       (Array.isArray(tokens) ? tokens : []).forEach((token) => {
         const mark = speakerMark(token);
         if (mark.change) {
           if (wordsSinceChange > 0) {
-            speaker = speaker === 1 ? 2 : 1;
+            speaker = (speaker % count) + 1;
             changes += 1;
           }
           wordsSinceChange = 0;
+          markPending = true;
         }
         if (!mark.rest) return;
+        // Name labels count only where a line starts: after a mark, at the
+        // start of the text, or after the end of a sentence.
+        const name = speakerNameLabel(mark.rest, mark.change || markPending, lineStart);
+        lineStart = SENTENCE_END.test(mark.rest);
+        if (name) {
+          const key = name.toLocaleLowerCase();
+          let slot = names.get(key);
+          if (!slot) {
+            slot = (names.size % count) + 1;
+            names.set(key, slot);
+          }
+          slotNames.set(slot, displaySpeakerName(name));
+          // A mark just moved on a colour: the name decides which one.
+          moveTo(slot, !markPending && wordsSinceChange > 0);
+          wordsSinceChange = 0;
+        }
+        markPending = false;
         words.push(mark.rest);
         speakers.push(speaker);
+        speakerNames.push(slotNames.get(speaker) || '');
         wordsSinceChange += 1;
       });
-      return { words, speakers };
+      // names (v1.12) is not enumerable, so { words, speakers } compares as in v1.9.
+      return Object.defineProperty({ words, speakers }, 'names', { value: speakerNames, enumerable: false });
     }
     return {
       assign,
-      reset() { speaker = 1; wordsSinceChange = 0; changes = 0; },
+      reset() { speaker = 1; wordsSinceChange = 0; changes = 0; names = new Map(); slotNames = new Map(); },
       get speaker() { return speaker; },
       /** Speaker changes counted since the last reset. */
-      get changes() { return changes; }
+      get changes() { return changes; },
+      /** v1.12: how many speaker colours are in use (2 to 4). */
+      get count() { return count; },
+      set count(value) { count = Math.max(2, Math.min(4, Math.round(Number(value) || 2))); if (speaker > count) speaker = 1; },
+      /** v1.12: the latest name seen for a speaker number, or ''. */
+      nameOf(slot) { return slotNames.get(slot) || ''; }
     };
   }
 
@@ -1338,7 +1413,8 @@
     let block = 0;
     let lyricLines = 0;
     const toSeconds = (ms) => (Number.isFinite(Number(ms)) ? Number(ms) / 1000 : null);
-    const speakers = createSpeakerTracker();
+    const speakers = createSpeakerTracker({ count: options.speakerCount });
+    const cleanText = (value) => replaceSoundCues(replaceMusicCues(value));
     const spread = (rawTokens, start, span, blockId) => {
       // v1.9: remove ">>" marks; each word records its speaker (1 or 2).
       const tagged = speakers.assign(rawTokens);
@@ -1350,7 +1426,7 @@
       let at = start;
       tokens.forEach((word, i) => {
         const dur = (length * weights[i]) / total;
-        words.push({ word, time: Math.round(at * 1000) / 1000, dur: Math.round(dur * 1000) / 1000, block: blockId, speaker: tagged.speakers[i] });
+        words.push({ word, time: Math.round(at * 1000) / 1000, dur: Math.round(dur * 1000) / 1000, block: blockId, speaker: tagged.speakers[i], name: tagged.names[i] });
         at += dur;
       });
     };
@@ -1367,7 +1443,7 @@
       if (isLyricLine(text)) lyricLines += 1;
       const timed = segs.length > 1 && segs.some((seg) => seg.offset !== null && seg.offset > 0);
       if (!timed) {
-        spread(tokenize(replaceMusicCues(dialogueDashesToMarks(text))), start, end - start, block);
+        spread(tokenize(cleanText(dialogueDashesToMarks(text))), start, end - start, block);
         continue;
       }
       timedEvents += 1;
@@ -1375,10 +1451,10 @@
       live.forEach((seg, i) => {
         const at = start + (seg.offset || 0);
         const nextAt = i + 1 < live.length ? start + (live[i + 1].offset || 0) : Math.max(at, end);
-        const tokens = tokenize(replaceMusicCues(seg.text));
+        const tokens = tokenize(cleanText(seg.text));
         const single = tokens.length === 1 ? speakers.assign(tokens) : null;
         if (single) {
-          if (single.words.length) words.push({ word: single.words[0], time: Math.round(at * 1000) / 1000, dur: null, block, speaker: single.speakers[0] });
+          if (single.words.length) words.push({ word: single.words[0], time: Math.round(at * 1000) / 1000, dur: null, block, speaker: single.speakers[0], name: single.names[0] });
         } else spread(tokens, at, nextAt - at, block);
       });
     }
@@ -1400,6 +1476,322 @@
       else hi = mid - 1;
     }
     return lo;
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.12 expressive captions: sound cues as icons, shouted words bigger
+  // ---------------------------------------------------------------------------
+
+  // Bracketed sound cues ("[Applause]", "(laughs)", "[door creaks]") that get
+  // an icon. Music cues are handled first by replaceMusicCues. Each entry is
+  // [pattern tested against the cue's words, icon]. Icons are single code
+  // points, so they render the same everywhere.
+  const SOUND_CUES = [
+    [/applau|clapp|aplaus|beifall/iu, '\u{1F44F}'],                  // 👏
+    [/laugh|chuckl|giggl|risa|rire|lach|rindo/iu, '\u{1F604}'],      // 😄
+    [/cheer|whoop|ovation|vítore/iu, '\u{1F64C}'],                   // 🙌
+    [/gasp/iu, '\u{1F62E}'],                                         // 😮
+    [/sigh|exhal/iu, '\u{1F60C}'],                                   // 😌
+    [/\bcr(y|ies|ying)\b|sob|weep|llora|pleur/iu, '\u{1F622}'],      // 😢
+    [/scream|shriek|yell|shout/iu, '\u{1F631}'],                     // 😱
+    [/whisper|susurr|chuchot/iu, '\u{1F92B}'],                       // 🤫
+    [/sing|chant|\bhum(s|ming)?\b|canta/iu, '\u{1F3A4}'],            // 🎤
+    [/bell|chime|\bding/iu, '\u{1F514}'],                            // 🔔
+    [/phone|ringtone|ringing/iu, '\u{1F4DE}'],                       // 📞
+    [/knock|door/iu, '\u{1F6AA}'],                                   // 🚪
+    [/footstep/iu, '\u{1F463}'],                                     // 👣
+    [/bark|\bdog|woof|growl/iu, '\u{1F415}'],                        // 🐕
+    [/meow|\bcat\b|purr/iu, '\u{1F408}'],                            // 🐈
+    [/bird|chirp|tweet/iu, '\u{1F426}'],                             // 🐦
+    [/explo|\bboom\b|\bbang\b|gunshot|gunfire|blast/iu, '\u{1F4A5}'], // 💥
+    [/thunder|storm|rain|water|splash|drip/iu, '\u{1F4A7}'],         // 💧
+    [/\bwind\b|whoosh|swoosh/iu, '\u{1F4A8}'],                       // 💨
+    [/\bfire\b|crackl/iu, '\u{1F525}'],                              // 🔥
+    [/engine|\bcar\b|horn|siren|traffic/iu, '\u{1F697}'],            // 🚗
+    [/silen|no audio|sin audio/iu, '\u{1F910}'],                     // 🤐
+    [/inaudible|indistinct|unintelligible|mumbl|chatter|murmur/iu, '\u{1F4AC}'], // 💬
+    [/foreign|speaking [a-z]+|in [a-z]+ language|idioma/iu, '\u{1F310}'], // 🌐
+    [/cough|sneez/iu, '\u{1F637}'],                                  // 😷
+    [/kiss/iu, '\u{1F48B}'],                                         // 💋
+    [/baby|infant/iu, '\u{1F476}'],                                  // 👶
+    [/heartbeat|heart beat/iu, '\u{1F493}'],                         // 💓
+    [/beep|buzz|alarm/iu, '\u{1F6A8}']                               // 🚨
+  ];
+  const SOUND_CUE_PATTERN = /[[(（【［]\s*([^\][()（）【】［］]{1,40}?)\s*[\])）】］]/gu;
+  const WORD_JOINER = '⁠';
+  const SOUND_TOKEN = /^\[(\p{Extended_Pictographic})⁠([^\]]+)\]$/u;
+
+  /**
+   * Turn bracketed sound cues into one token each: "[crowd cheering]" ->
+   * "[🙌⁠crowd⁠cheering]" (the words joined by an invisible word joiner, so
+   * the cue stays one token). Cues of more than four words, and cues no icon
+   * fits, are left as they are. Karaoke already skips "[...]" tokens.
+   */
+  function replaceSoundCues(text) {
+    const value = String(text || '');
+    if (!/[[(（【［]/u.test(value)) return value;
+    return value.replace(SOUND_CUE_PATTERN, (whole, inner) => {
+      const words = String(inner).trim().split(/\s+/).filter(Boolean);
+      if (!words.length || words.length > 4 || !/\p{L}/u.test(inner)) return whole;
+      const match = SOUND_CUES.find(([pattern]) => pattern.test(inner));
+      if (!match) return whole;
+      return ` [${match[1]}${WORD_JOINER}${words.join(WORD_JOINER)}] `;
+    }).replace(/[ \t]+/g, ' ').trim();
+  }
+
+  /** { icon, label } for a sound-cue token from replaceSoundCues, else null. */
+  function soundCueToken(token) {
+    const match = SOUND_TOKEN.exec(String(token || ''));
+    if (!match) return null;
+    return { icon: match[1], label: match[2].split(WORD_JOINER).join(' ') };
+  }
+
+  /** A sound-cue token as plain caption text again: "[crowd cheering]". */
+  function plainSoundCue(token) {
+    const cue = soundCueToken(token);
+    return cue ? `[${cue.label}]` : String(token || '');
+  }
+
+  /** True when every cased letter of the word is a capital (2 or more of them). */
+  function isAllCaps(token) {
+    const letters = String(token || '').match(/\p{L}/gu) || [];
+    const cased = letters.filter((ch) => ch.toLocaleLowerCase() !== ch.toLocaleUpperCase());
+    return cased.length >= 2 && cased.every((ch) => ch === ch.toLocaleUpperCase());
+  }
+
+  /**
+   * v1.12: how a word should be emphasised. 'loud' for a word ending in "!"
+   * or a shouted word in capitals (3+ letters). capsShare is the share of
+   * recent words written in capitals: captions written all in capitals
+   * (capsShare 0.5 or more) never count as shouting.
+   */
+  function wordEmphasis(token, capsShare = 0) {
+    const value = String(token || '');
+    if (!/\p{L}/u.test(value) || soundCueToken(value)) return null;
+    if (/!+[”’"')\]」』]*$/u.test(value)) return 'loud';
+    const letters = (value.match(/\p{L}/gu) || []).length;
+    if (letters >= 3 && isAllCaps(value) && !(Number(capsShare) >= 0.5)) return 'loud';
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.12 right-to-left captions
+  // ---------------------------------------------------------------------------
+
+  const RTL_LETTER = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u;
+  const JOINING_LETTER = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Nko}\p{Script=Adlam}]/u;
+  const RTL_LANGS = new Set(['ar', 'he', 'iw', 'fa', 'ur', 'yi', 'ps', 'sd', 'ug', 'dv', 'ckb', 'syr', 'nqo']);
+
+  /** 'rtl', 'ltr' or '' (no letters) for one word, by its first strong letter. */
+  function textDirection(token) {
+    for (const ch of String(token || '')) {
+      if (RTL_LETTER.test(ch)) return 'rtl';
+      if (/\p{L}/u.test(ch)) return 'ltr';
+    }
+    return '';
+  }
+
+  /** True for a language code written right to left ("ar", "he-IL", "fa"). */
+  function isRtlLanguage(code) {
+    return RTL_LANGS.has(String(code || '').toLowerCase().split(/[-_]/)[0]);
+  }
+
+  /**
+   * Direction of the caption text, from recent words with hysteresis: it
+   * changes only when most of the last words (at least 3 with letters) point
+   * the other way, so one English name in Arabic captions does not flip it.
+   */
+  function createDirectionTracker(size = 8) {
+    let recent = [];
+    let direction = 'ltr';
+    return {
+      note(token) {
+        const dir = textDirection(token);
+        if (!dir) return direction;
+        recent.push(dir);
+        if (recent.length > size) recent.shift();
+        const rtl = recent.filter((d) => d === 'rtl').length;
+        const ltr = recent.length - rtl;
+        if (direction === 'ltr' && rtl >= 3 && rtl > ltr) direction = 'rtl';
+        else if (direction === 'rtl' && ltr >= 3 && ltr > rtl) direction = 'ltr';
+        return direction;
+      },
+      set(dir) { direction = dir === 'rtl' ? 'rtl' : 'ltr'; recent = []; },
+      reset() { recent = []; direction = 'ltr'; },
+      get direction() { return direction; }
+    };
+  }
+
+  /**
+   * splitForOrp for display. In joined scripts (Arabic and others) the
+   * letters on either side of the focus letter are drawn in separate boxes,
+   * which would break the joins, so a zero-width joiner is added at each cut
+   * between two letters: every piece keeps its joined letter shapes.
+   */
+  function splitForDisplay(token) {
+    const parts = splitForOrp(token);
+    if (!parts.orp || !JOINING_LETTER.test(String(token || ''))) return parts;
+    const ZWJ = '‍';
+    const joinable = (ch) => Boolean(ch) && JOINING_LETTER.test(ch);
+    const lastOf = (text) => graphemes(text).slice(-1)[0];
+    const firstOf = (text) => graphemes(text)[0];
+    const out = { ...parts };
+    if (parts.before && joinable(lastOf(parts.before)) && joinable(parts.orp)) {
+      out.before = parts.before + ZWJ;
+      out.orp = ZWJ + out.orp;
+    }
+    if (parts.after && joinable(parts.orp) && joinable(firstOf(parts.after))) {
+      out.orp = out.orp + ZWJ;
+      out.after = ZWJ + parts.after;
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.12 caption lines: dual language and transcripts
+  // ---------------------------------------------------------------------------
+
+  /**
+   * The caption track (json3) as timed lines: [{ start, end, text }] in
+   * seconds, in order. ">>" speaker marks become a dash; music cues become
+   * notes. Never throws.
+   */
+  function parseCaptionLines(json) {
+    const events = json && Array.isArray(json.events) ? json.events : [];
+    const lines = [];
+    for (const event of events) {
+      if (!event || !Array.isArray(event.segs)) continue;
+      const start = Number(event.tStartMs) / 1000;
+      if (!Number.isFinite(start) || start < 0) continue;
+      const span = Math.max(0, Number(event.dDurationMs) / 1000 || 0);
+      const raw = event.segs.map((seg) => String(seg && seg.utf8 !== undefined ? seg.utf8 : '')).join('');
+      const text = replaceMusicCues(raw)
+        .replace(/(^|\s)(?:>{2,3}|&gt;&gt;(?:&gt;)?)\s*/g, '$1– ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!text || !/[\p{L}\p{N}♪]/u.test(text)) continue;
+      lines.push({ start: Math.round(start * 1000) / 1000, end: Math.round((start + span) * 1000) / 1000, text });
+    }
+    lines.sort((a, b) => a.start - b.start);
+    return lines;
+  }
+
+  /** The line on screen at time t (held a moment after it ends), or null. */
+  function lineAt(lines, t, holdSeconds = 0.6) {
+    const list = Array.isArray(lines) ? lines : [];
+    const now = Number(t);
+    if (!list.length || !Number.isFinite(now) || list[0].start > now) return null;
+    let lo = 0;
+    let hi = list.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (list[mid].start <= now) lo = mid;
+      else hi = mid - 1;
+    }
+    const line = list[lo];
+    return now <= Math.max(line.end, line.start + 0.5) + holdSeconds ? line : null;
+  }
+
+  /** 75 -> "1:15"; 3725 -> "1:02:05". */
+  function formatClock(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = String(total % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+  }
+
+  /**
+   * Plain-text transcript: a short header, then one "[m:ss] text" line per
+   * caption line. With a second language, its line at the same moment
+   * follows, indented (each second-language line once).
+   */
+  function transcriptText({ title = '', lang = '', lines = [], second = null, secondLang = '' } = {}) {
+    const out = [];
+    const withSecond = Array.isArray(second) && second.length > 0;
+    if (title) out.push(String(title));
+    out.push(`Transcript${lang ? ` (${lang})` : ''}${withSecond ? ` with ${secondLang || 'a second language'}` : ''}, from the video's captions. Saved by Fovea Captions.`);
+    out.push('');
+    const seen = new Set();
+    for (const line of Array.isArray(lines) ? lines : []) {
+      out.push(`[${formatClock(line.start)}] ${line.text}`);
+      if (withSecond) {
+        const other = lineAt(second, line.start + 0.25, 0) || lineAt(second, line.start + 0.25, 1);
+        if (other && !seen.has(other)) {
+          seen.add(other);
+          out.push(`        ${other.text}`);
+        }
+      }
+    }
+    return `${out.join('\n')}\n`;
+  }
+
+  /** A language code as a name in the given language ("es" -> "Spanish"). */
+  function languageName(code, displayLocale = 'en') {
+    const value = String(code || '').trim();
+    if (!value) return '';
+    try {
+      const names = new Intl.DisplayNames([displayLocale || 'en', 'en'], { type: 'language' });
+      const name = names.of(value);
+      if (name && name !== value) return name;
+    } catch (_) { /* unknown code or no Intl.DisplayNames */ }
+    return value;
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.12 one-tap profiles and settings files
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Starting points for common needs. Each sets a handful of settings and
+   * leaves the rest as they are. They are suggestions, not treatments.
+   */
+  const PROFILES = {
+    dyslexia: {
+      fontFamily: 'opendyslexic', captionStyle: 'box', wordSizePct: 8, wordHoldMs: 150,
+      contextMode: 'off', highlightStyle: 'underline', reduceMotion: true, readAheadMs: 0
+    },
+    'low-vision': {
+      wordSizePct: 10, captionStyle: 'box', shadowStrength: 100, fontFamily: 'atkinson',
+      theme: 'mono', highlightColor: '#ffff00', highlightStyle: 'inverted', contextMode: 'off', wordOpacity: 100
+    },
+    fast: {
+      timingMode: 'cadence', wordHoldMs: 0, captionBufferMs: 0, readAheadMs: 150, contextMode: 'off',
+      captionStyle: 'pop', wordSizePct: 6
+    },
+    calm: {
+      reduceMotion: true, captionStyle: 'classic', wordHoldMs: 200, pauseMarker: true, pauseMarkerStyle: 'dots',
+      contextMode: 'past', contextWords: 1, contextOpacity: 40, shadowStrength: 60, suggestModes: false, expressive: false
+    }
+  };
+
+  /** Settings with a profile laid over them (validated; unknown keys ignored), or null. */
+  function applyProfile(current, name, defaults) {
+    const profile = Object.prototype.hasOwnProperty.call(PROFILES, name) ? PROFILES[name] : null;
+    if (!profile) return null;
+    return sanitizeSettings({ ...(current || {}), ...profile }, defaults);
+  }
+
+  const SETTINGS_FILE_KIND = 'fovea-settings';
+
+  /** The text of a settings file (JSON) for these saved settings. */
+  function settingsFileText(settings, version = '') {
+    return `${JSON.stringify({ kind: SETTINGS_FILE_KIND, product: 'Fovea Captions', version: String(version || ''), savedAt: new Date().toISOString(), settings }, null, 2)}\n`;
+  }
+
+  /**
+   * Read a settings file. Returns { ok: true, settings } with every value
+   * validated (anything missing or invalid keeps its default), or
+   * { ok: false, error } for a file that is not a Fovea settings file.
+   * Never throws.
+   */
+  function readSettingsFile(text, defaults) {
+    let data;
+    try { data = JSON.parse(String(text || '')); } catch (_) { return { ok: false, error: 'not-json' }; }
+    if (!data || typeof data !== 'object' || data.kind !== SETTINGS_FILE_KIND || !data.settings || typeof data.settings !== 'object' || Array.isArray(data.settings)) {
+      return { ok: false, error: 'not-fovea' };
+    }
+    return { ok: true, settings: sanitizeSettings(migrateSettings(data.settings), defaults) };
   }
 
   const api = {
@@ -1460,7 +1852,27 @@
     createSpeakerTracker,
     dialogueDashesToMarks,
     glueSpeakerMarks,
-    isLyricLine
+    isLyricLine,
+    speakerNameLabel,
+    displaySpeakerName,
+    replaceSoundCues,
+    soundCueToken,
+    plainSoundCue,
+    isAllCaps,
+    wordEmphasis,
+    textDirection,
+    isRtlLanguage,
+    createDirectionTracker,
+    splitForDisplay,
+    parseCaptionLines,
+    lineAt,
+    formatClock,
+    transcriptText,
+    languageName,
+    PROFILES,
+    applyProfile,
+    settingsFileText,
+    readSettingsFile
   };
 
   root.FoveaEngine = api;

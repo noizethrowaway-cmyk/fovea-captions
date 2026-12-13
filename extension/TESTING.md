@@ -1,15 +1,35 @@
-# Fovea v1.11.0 test guide
+# Fovea v1.12.0 test guide
 
 Tests are grouped by what they actually exercise. **No automated test ran on live YouTube.** v1.1 to v1.4 were tried live by the owner (v1.4's automatic timing worked well; very long phrases fell behind, which v1.5 aims to fix). Later versions have been run on the mock page only, apart from the owner's own use. Shorts support was built from published page details and a mock Short, not a real one.
 
-| Layer | What it is | Result for v1.11.0 |
+| Layer | What it is | Result for v1.12.0 |
 | --- | --- | --- |
-| Unit | `engine.js` pure functions in Node 22 (`node --test tests/engine.test.js`) | 95 / 95 pass |
-| Mock browser | The unpacked extension loaded into headless Chromium (Playwright build), on a **fake** YouTube page served at `https://www.youtube.com/watch?v=mock` with a generated test video and a strict page policy (Trusted Types, `font-src 'self'`, `connect-src 'self'`) | 95 / 95 pass (with and without the page policy) |
+| Unit | `engine.js` and `i18n.js` pure functions in Node 22 (`node --test tests/engine.test.js`) | 110 / 110 pass |
+| Mock browser | The unpacked extension loaded into headless Chromium (Playwright build), on a **fake** YouTube page served at `https://www.youtube.com/watch?v=mock` with a generated test video and a strict page policy (Trusted Types, `font-src 'self'`, `connect-src 'self'`) | 103 / 103 pass |
+| Web video test build | The web-video test zip loaded into headless Chromium, on a **fake** course page (`https://lessons.example.com`) with an HTML5 video and a WebVTT subtitle track (`node tests/web-video.mock.test.js <folder>`) | 6 / 6 pass |
 | Static | `node --check`, manifest JSON, referenced-file check | Clean |
 | Live YouTube | Real videos in desktop Chrome | **Not run** (not possible from the build environment) |
 
-The test harness (tests, mock page, test video, v1.0 reference copy) ships separately as `fovea-dev-tests-v1.11.zip`, not inside the extension. Unzip it next to the extension folder `fovea-captions-extension-v1.11`.
+The test harness (tests, mock page, test video, v1.0 reference copy) ships separately as `fovea-dev-tests-v1.12.zip`, not inside the extension. Unzip it next to the extension folder `fovea-captions-extension-v1.12`. The web video test build has its own test file in the same harness (`tests/web-video.mock.test.js`), run against the unzipped `fovea-captions-web-video-test-v1.12` folder.
+
+## v1.12 additions
+
+Unit (15 new): sound cues become one token with an icon (music cues, cues over four words and brackets without a sound word stay as they are), also in a caption track, and karaoke still skips them; "!" and shouted capitals are loud, all-caps captions and short acronyms are not, and scripts without case never are; text direction by script with hysteresis, and right-to-left language codes; Arabic keeps its joins either side of the focus letter (Latin and Hebrew unchanged); 3 and 4 speaker colours cycle and the default of 2 is exactly v1.9; "JOHN:" keeps one colour and is reported per word, mixed-case names count only after ">>", and a capitalised word with a colon mid-sentence is not a name; parseCaptionTrack takes the speaker count; caption lines, the line at a time, the clock and the transcript text (with a second language); profiles change only their own settings and every profile value is valid; a default value is kept exactly (78% outline); settings files round-trip, are validated and other files are refused; interface language resolution and fallback; status lines built from parts translate part by part; every translation keeps its placeholders and every interface text in the settings template has a Spanish and a French translation.
+
+Mock browser (8 new; the v1.2 settings test now also expects the Quick setup section):
+
+1. Expressive captions: [Applause] shows 👏 and its word; a shouted word and a word with "!" are 20% bigger; with the setting off, [crowd cheering] shows as one plain item.
+2. Conversation mode with 3 colours cycles 1, 2, 3, 1 (third colour Okabe–Ito yellow); "JOHN:" and "MARY:" keep their colours and names; the name label hides when switched off and outside conversation mode.
+3. Low vision profile: 10% text, monochrome theme, yellow focus block, caption box, Atkinson; a note with Undo; Settings stay open; Undo restores every saved setting exactly.
+4. Settings file: Save downloads `fovea-settings-<date>.json`; Load applies it with a note; a file that is not a Fovea settings file is refused with a plain message.
+5. Dual language: with an English track and a Spanish translation (`tlang=es`), the reader reads English and the Spanish line under it follows the video; Settings says "Reading English, with Spanish underneath."
+6. Transcript: Download saves `fovea-transcript-<title>-en.txt` with "[0:00] one0 two0" lines and the Spanish line under each.
+7. Interface language: Español translates group titles, profile buttons, the reset button, the settings button's label, the eye button's label and option text, and saves the choice; English puts it back.
+8. Right-to-left: Arabic captions set the reader's direction to right to left, put the previous word on the right, and keep zero-width joiners at the focus letter; English captions flip it back.
+
+Web video test build (6): joins the largest captioned video (not a small one) and starts off with a floating button over it; turning on switches the subtitle track to hidden, hides the browser's own caption drawing and reads the cues in time; WebVTT voice spans become named speakers in Conversation mode; the reader stays inside the video and turning off puts the track back to disabled; a page without a subtitle track gets no Fovea; no page errors and no requests to other hosts.
+
+Not tested: real sites with custom players, YouTube's real Auto-translate behaviour (whether the player downloads both tracks in every case), Spanish and French text lengths in every narrow layout, and live right-to-left captions.
 
 ## v1.11 additions (reader box)
 

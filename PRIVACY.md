@@ -1,6 +1,6 @@
 # Fovea Captions Privacy Policy
 
-_Last updated: 8 December 2026 · applies to Fovea Captions 1.7 and later until this page says otherwise_
+_Last updated: 13 December 2026 · applies to Fovea Captions 1.7 and later until this page says otherwise_
 
 Fovea Captions ("Fovea") is a free Chrome extension that shows YouTube's closed captions one word at a time. It is built to work without collecting anything about you.
 
@@ -19,6 +19,8 @@ Fovea Captions ("Fovea") is a free Chrome extension that shows YouTube's closed 
 **Your settings.** Fovea saves your preferences (for example timing, reading speed, colours, font, focus effect and karaoke style) using Chrome's extension storage, so they are there next time. The reader's position on the player is saved on your computer only. If you have Chrome Sync turned on, Chrome syncs the preferences (not the position) to your Google account, as it does for other extensions. That syncing is done by Google under your Google account settings; Fovea's developer never receives this data.
 
 **Optional diagnostics.** Fovea has a troubleshooting log that is off by default. If you turn it on, it keeps recent timing events in the tab's memory and leaves out caption text unless you choose to include it. It is deleted when you close the tab. Nothing is uploaded: you decide whether to download the log and share it.
+
+**Files you choose to save.** If you press **Download transcript**, Fovea saves the video's captions as a text file on your computer, and **Save settings to a file** saves your settings the same way. This happens only when you press the button; Fovea keeps no copy and sends the files nowhere. **Load settings from a file** reads only the file you pick.
 
 **What Fovea never touches:** the web addresses or titles of videos you watch, your browsing history, your Google or YouTube account, your microphone, camera or audio, and any website other than youtube.com.
 

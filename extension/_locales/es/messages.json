@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Fovea Captions"
+  },
+  "extDescription": {
+    "message": "Lee los subtítulos de YouTube palabra a palabra, con una letra de enfoque resaltada y un ritmo tranquilo y ajustable."
+  },
+  "actionTitle": {
+    "message": "Fovea: activar o desactivar el lector de subtítulos"
+  },
+  "commandToggle": {
+    "message": "Activar o desactivar el lector de subtítulos Fovea"
+  }
+}
