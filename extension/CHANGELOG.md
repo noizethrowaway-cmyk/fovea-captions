@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.13.0 — a steady focus marker, marker styles, letter case, and your own fonts
+
+From the owner's feedback on everyday use (and a fix for a new video starting with "settings"): the focus underscore bounced up and down between words, looked thinner than the words' outline, and the tail of a "g" or "y" ran into it (also with Reduce motion on).
+
+### Changed
+
+- **The focus marker stays on one line.** The underscore is now its own mark, placed from the text size and the reading font's measurements instead of from each letter, so it no longer moves from word to word. The landing "pop" scales the letters only, a shouted word grows upwards away from the marker, and a long word that shrinks to fit leaves the marker where it is.
+- **It clears descenders.** The marker sits below the lowest descender of the font (g, j, p, q, y), with a small gap between the letters' outline and the marker's own dark edge. Each font is measured, so OpenDyslexic's long tails are cleared too. In ALL CAPITALS or Small capitals the marker comes up closer, as there are almost no descenders.
+- **It matches the words' weight.** About the thickness of the letters' strokes, with the same dark edge as the Bold outline (the edge follows the Outline and shadow slider). The bar is the same width under every letter.
+- The **Focus effect** option "Coloured letter, underlined" is now "Coloured letter", since the marker has its own setting.
+
+### Fixed
+
+- **A new video no longer starts by showing "settings".** When captions come on, YouTube's player briefly shows its own notice in the caption area ("English (auto-generated)", "Click ⚙ for settings"), drawn like a caption. Fovea read it as words, so the reader showed "settings". The YouTube adapter now skips that notice (recognised by the gear icon or by its wording in English, Spanish, French, German and Portuguese), so the reader shows "Waiting for captions…" until the real captions start. Speech that mentions settings ("click the settings icon") is still read.
+
+### Added
+
+- **Focus marker** (Settings → Look): **Underscore** (default), **Underscore, set lower** (more space under the word), **Line above the letter**, **Up arrow ^ under the letter**, **Down arrow above the letter**, **Dot under the letter**, or **None** (colour only). The arrows are drawn shapes, so they look the same in every font. The solid colour block and the negative letter styles already mark the letter, so they show no marker (the setting is greyed out for them); the negative whole word styles keep the marker, as they kept the underline before.
+- **Letter case** (Settings → Look): **As written** (default), **all lowercase**, **ALL CAPITALS** or **Small capitals**, for the reader's word and side words. Only the look changes: the focus letter is still chosen from the words as written, and shouting is still detected.
+- **A font on your computer** (Settings → Look → Reading font): type the name of any font installed on your computer, for example one downloaded from Google Fonts. Fovea checks whether it is installed and says so; if it isn't, Montserrat is shown. Fovea does not download fonts (see "Google Fonts" in ENGINEERING_REPORT.md for why).
+- Spanish and French translations for every new setting.
+
+### Not changed
+
+Permissions (`storage` only), YouTube only, no network requests of Fovea's own, caption text never stored or uploaded. Every v1.12 setting keeps its value; the new settings start at Underscore, As written and no custom font. The default look stays a coral underscore under the focus letter, now steadier, a little lower and a little thicker.
+
 ## v1.12.0 — expressive captions, more speakers, two languages, transcripts, profiles, Spanish and French
 
 From the owner's picks of the enhancement ideas (D, E, F, G, H, J, L, M).

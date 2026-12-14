@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Build Fovea's zips from the extension/ folder (v1.12). Python 3, no packages.
+Build Fovea's zips from the extension/ folder (v1.13). Python 3, no packages.
 
     python3 tools/package.py [output-folder]      (default: dist/)
 

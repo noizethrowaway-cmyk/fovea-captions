@@ -1,4 +1,4 @@
-# Fovea Captions v1.12.0
+# Fovea Captions v1.13.0
 
 Fovea is a browser extension (Chrome and Microsoft Edge) that turns YouTube's own closed captions into a calm, one-word-at-a-time reading display. Each word sits in a fixed spot with one highlighted focus letter, so your eyes do not have to scan along a subtitle line. Optional neighbouring words give context.
 
@@ -6,10 +6,10 @@ Fovea is the Claude iteration of the earlier **Rhylo Captions v1.0** prototype. 
 
 ## Install (unpacked, developer mode)
 
-1. Unzip `Fovea_Captions_Chrome_Extension_v1.12.0.zip`.
+1. Unzip `Fovea_Captions_Chrome_Extension_v1.13.0.zip`.
 2. Open `chrome://extensions` and turn on **Developer mode** (top right).
 3. If an older Fovea or Rhylo copy is loaded, turn it off or remove it so two readers do not run at once.
-4. Click **Load unpacked** and choose the `fovea-captions-extension-v1.12` folder (the one containing `manifest.json`).
+4. Click **Load unpacked** and choose the `fovea-captions-extension-v1.13` folder (the one containing `manifest.json`).
 5. Refresh any open YouTube tabs.
 
 To update later, replace the folder and click the reload arrow on the extension's card, then refresh YouTube tabs.
@@ -64,7 +64,9 @@ Updating from v1.3 or earlier moves your Timing choice to **Automatic** once (un
 ### Appearance and accessibility
 
 - **Caption style** (v1.2): **Bold outline** (default: heavy white words with a black outline and soft shadow, like short-form video captions, with a short "pop" as each word lands), **Caption box** (the word on a dark rounded box, like those apps' auto-captions) or **Classic** (the v1.1 look). **Outline and shadow** sets the outline, shadow and box strength.
-- **Reading font**: Montserrat ExtraBold (default from v1.2), Monospace, or the readability fonts Lexend, Atkinson Hyperlegible, Andika and OpenDyslexic. All are bundled with the extension, so nothing is downloaded. Some readers find the readability fonts easier; none is a guaranteed treatment for dyslexia.
+- **Reading font**: Montserrat ExtraBold (default from v1.2), Monospace, or the readability fonts Lexend, Atkinson Hyperlegible, Andika and OpenDyslexic. All are bundled with the extension, so nothing is downloaded. Some readers find the readability fonts easier; none is a guaranteed treatment for dyslexia. **A font on your computer** (v1.13) uses any font installed on your computer, by name (for example one you installed from Google Fonts); Fovea says whether it found it, and shows Montserrat if not.
+- **Letter case** (v1.13): As written (default), all lowercase, ALL CAPITALS or Small capitals. Only the look changes; the focus letter is chosen from the words as written.
+- **Focus marker** (v1.13): Underscore (default), Underscore set lower, Line above the letter, Up arrow ^ under the letter, Down arrow above the letter, Dot under the letter, or None. The marker stays on one fixed line from word to word, clear of descenders like g and y, and as thick as the letters' strokes. The solid block and negative letter styles show no marker.
 - **Text size**: 2–15% of the video box (6% default), with a **Large print** (10%) button. It grows and shrinks with the video in a window, theatre mode or full screen, never goes below 14 px, and eases to the new size when the video changes size. Hold **Ctrl and scroll** over the captions to resize in 0.5% steps.
 - **Reader box size** (v1.11, Settings → Look → Reader box size, closed by default): **Fit the words** (default) keeps the box just wide enough for the words, growing for a long word and narrowing again after a pause (karaoke keeps the full width for its lyric lines). **Custom width** is 10–100% of the video's width, so it grows and shrinks with the player. **Resize the box on the video** shows handles: drag a side to change the width (the other side stays put), or a corner to change the width and the text size together. Arrow keys work too (Left/Right width, Up/Down text size, Home fits the words); press Done, Enter or Escape to finish. The box always stays inside the video, and its place is kept relative to the video.
 - **Colour theme**: each theme sets a matching highlight colour, including two colour-blind-safe themes.

@@ -60,6 +60,9 @@
     captionStyle: 'pop',               // v1.2: pop | box | classic
     highlightColor: '#ff665d',
     highlightStyle: 'underline',
+    focusMarker: 'underscore',         // v1.13: underscore | spaced | overscore | caret | arrow-down | dot | none
+    textCase: 'as-is',                 // v1.13: as-is | lower | upper | small-caps
+    customFont: '',                    // v1.13: an installed font's name, used when fontFamily is 'custom'
     // v1.6 karaoke mode (v1.7: a normal setting, and the ♪ button in the
     // reader's control bar).
     karaokeOn: false,
@@ -747,7 +750,6 @@
            shows its icon in the focus spot with its words small beside it. */
         .current-word[data-emphasis="loud"] { font-size:calc(var(--word-size) * 1.2); letter-spacing:.01em; }
         .current-word[data-cue] .orp { color:inherit; background:transparent!important; text-decoration:none; -webkit-text-stroke:0; padding:0 .08em; }
-        .current-word[data-cue] .orp::after { display:none; }
         .current-word[data-cue] .after { font-size:.55em; font-weight:700; font-style:italic; opacity:.9; padding-inline-start:.3em; align-self:center; }
         /* v1.12 right-to-left captions: the grid and side words mirror. */
         .ghost-window[dir="rtl"] .ghost-word.left { text-align:left; }
@@ -764,7 +766,76 @@
           text-shadow:0 1px 2px rgba(0,0,0,.8);
         }
         .second-line[hidden], .panel[data-karaoke] .second-line { display:none; }
-        .orp { color:var(--orp-color); text-align:center; text-decoration:underline; text-decoration-thickness:3px; text-underline-offset:5px; background:transparent; border-radius:0; text-shadow:0 1px 5px rgba(0,0,0,.95); }
+        .orp { color:var(--orp-color); text-align:center; text-decoration:none; background:transparent; border-radius:0; text-shadow:0 1px 5px rgba(0,0,0,.95); }
+
+        /* v1.13 focus marker. One element for every caption style, placed from
+           the reader's text size and the font's own measurements (set by
+           updateMarkerMetrics), not from the focus letter's glyph, so it stays
+           on one fixed line from word to word: it does not take part in the
+           landing "pop", in a shouted word's bigger size, or in a long word
+           shrinking to fit. It sits below the font's lowest descender (g, j,
+           p, q, y) with a small gap, and its thickness matches the letters'
+           strokes, with the same dark edge as the Bold outline. The gap is
+           measured between the letters' outline and the marker's edge.
+           --fm-desc / --fm-asc: centre of the word to the bottom of the
+           descenders / top of the ascenders, as a share of the text size. */
+        .current-word { position:relative; }
+        .panel {
+          --fm-desc:.5; --fm-asc:.5; --mark-gap:.075; --mark-t:.13; --mark-w:.62;
+          --mark-edge:calc(var(--word-size) * .075 * var(--shadow-strength));
+        }
+        .panel[data-marker="spaced"] { --mark-gap:.2; }
+        .panel[data-style="box"] { --mark-edge:0px; }
+        .panel[data-style="classic"] { --mark-edge:calc(var(--word-size) * .025); }
+        .focus-mark {
+          display:none; position:absolute; left:50%; translate:-50% 0; pointer-events:none; z-index:1;
+          width:calc(var(--word-size) * var(--mark-w)); height:calc(var(--word-size) * var(--mark-t));
+          top:calc(50% + (var(--fm-desc) + var(--mark-gap)) * var(--word-size) + 2 * var(--mark-edge));
+          border-radius:calc(var(--word-size) * .03); background:var(--orp-color);
+          box-shadow:0 0 0 var(--mark-edge) rgba(0,0,0,.9);
+        }
+        .panel[data-marker="underscore"] .focus-mark, .panel[data-marker="spaced"] .focus-mark,
+        .panel[data-marker="overscore"] .focus-mark, .panel[data-marker="caret"] .focus-mark,
+        .panel[data-marker="arrow-down"] .focus-mark, .panel[data-marker="dot"] .focus-mark { display:block; }
+        .panel[data-marker="overscore"] .focus-mark, .panel[data-marker="arrow-down"] .focus-mark {
+          top:auto; bottom:calc(50% + (var(--fm-asc) + var(--mark-gap)) * var(--word-size) + 2 * var(--mark-edge));
+        }
+        /* Arrows are a chevron drawn in the focus colour (the same shape in
+           every font), ^ under the letter or v above it; the edge is a drop shadow. */
+        .panel[data-marker="caret"] .focus-mark, .panel[data-marker="arrow-down"] .focus-mark {
+          width:calc(var(--word-size) * .5); height:calc(var(--word-size) * .3); border-radius:0;
+          background:transparent; box-shadow:none;
+          filter:drop-shadow(0 0 calc(var(--mark-edge) * .8) rgba(0,0,0,.95)) drop-shadow(0 0 calc(var(--mark-edge) * .4) rgba(0,0,0,.95));
+        }
+        .panel[data-marker="caret"] .focus-mark::after, .panel[data-marker="arrow-down"] .focus-mark::after {
+          content:""; position:absolute; inset:0; background:var(--orp-color);
+          clip-path:polygon(50% 0, 100% 64%, 80% 100%, 50% 54%, 20% 100%, 0 64%);
+        }
+        .panel[data-marker="arrow-down"] .focus-mark::after { clip-path:polygon(0 36%, 20% 0, 50% 46%, 80% 0, 100% 36%, 50% 100%); }
+        .panel[data-marker="dot"] .focus-mark {
+          width:calc(var(--word-size) * .2); height:calc(var(--word-size) * .2); border-radius:50%;
+        }
+        /* Room for a marker further from the word. */
+        .panel[data-marker="spaced"] .ghost-window, .panel[data-marker="dot"] .ghost-window,
+        .panel[data-marker="arrow-down"] .ghost-window, .panel[data-marker="caret"] .ghost-window { min-height:max(36px,calc(var(--word-size) * 1.75)); }
+        /* No marker for a sound cue, music, an empty reader, or the block and
+           negative-letter styles (the block already marks the letter). */
+        .current-word[data-cue] .focus-mark, .current-word[data-empty] .focus-mark,
+        .panel[data-highlight-style="inverted"] .focus-mark, .panel[data-highlight-style="negative-character"] .focus-mark,
+        .panel[data-highlight-style="negative-block"] .focus-mark { display:none!important; }
+        /* A shouted word grows away from the marker, so the marker never moves
+           and the bigger letters never reach it. */
+        .current-word[data-emphasis="loud"] { top:calc(-.2 * var(--fm-desc) * var(--word-size)); }
+        .current-word[data-emphasis="loud"] .focus-mark { margin-top:calc(.2 * var(--fm-desc) * var(--word-size)); }
+        .panel[data-marker="overscore"] .current-word[data-emphasis="loud"], .panel[data-marker="arrow-down"] .current-word[data-emphasis="loud"] { top:calc(.2 * var(--fm-asc) * var(--word-size)); }
+        .panel[data-marker="overscore"] .current-word[data-emphasis="loud"] .focus-mark, .panel[data-marker="arrow-down"] .current-word[data-emphasis="loud"] .focus-mark { margin-top:0; margin-bottom:calc(.2 * var(--fm-asc) * var(--word-size)); }
+        /* v1.13 letter case for the reader's words (the focus letter is chosen from the words as written). */
+        .panel[data-case="lower"] .current-word, .panel[data-case="lower"] .ghost-word { text-transform:lowercase; }
+        .panel[data-case="upper"] .current-word, .panel[data-case="upper"] .ghost-word { text-transform:uppercase; }
+        .panel[data-case="small-caps"] .current-word, .panel[data-case="small-caps"] .ghost-word { font-variant-caps:small-caps; }
+        .panel[data-font="custom"] .current-word, .panel[data-font="custom"] .ghost-word, .panel[data-font="custom"] .karaoke {
+          font-family:var(--custom-font,"Fovea Montserrat"),"Fovea Montserrat",Arial,Helvetica,sans-serif;
+        }
 
         /* v1.2 caption styles. "Bold outline" follows short-form video captions
            (TikTok, Reels, Shorts): heavy sans, white fill, thick black outline,
@@ -780,18 +851,7 @@
           font-weight:800; -webkit-text-stroke:calc(.16em * var(--shadow-strength)) #000; paint-order:stroke fill;
           text-shadow:0 .05em .12em rgba(0,0,0,calc(.8 * var(--shadow-strength)));
         }
-        .panel[data-style="pop"] .orp {
-          text-shadow:inherit; text-decoration-thickness:.075em; text-underline-offset:.13em;
-        }
-        /* v1.3 fix: in Bold outline the text outline also stroked the
-           underline, turning it black (invisible on dark video). The focus
-           underline is now its own bar in the focus colour, with a thin dark
-           edge for contrast on bright video. */
-        .panel[data-style="pop"][data-highlight-style="underline"] .orp { text-decoration:none; position:relative; }
-        .panel[data-style="pop"][data-highlight-style="underline"] .orp::after {
-          content:""; position:absolute; left:0; right:0; bottom:.02em; height:.08em; border-radius:.04em;
-          background:var(--orp-color); box-shadow:0 0 0 calc(.025em * var(--shadow-strength)) rgba(0,0,0,.9);
-        }
+        .panel[data-style="pop"] .orp { text-shadow:inherit; }
         .panel[data-style="box"] .current-word { font-weight:800; line-height:1.2; text-shadow:none; -webkit-text-stroke:0; }
         .panel[data-style="box"] .current-word > span {
           background:rgba(0,0,0,calc(.55 + .4 * var(--shadow-strength))); padding:.04em 0 .1em;
@@ -799,7 +859,7 @@
         }
         .panel[data-style="box"] .before { justify-self:end; padding-left:.34em!important; border-radius:.3em 0 0 .3em; }
         .panel[data-style="box"] .after { justify-self:start; padding-right:.34em!important; border-radius:0 .3em .3em 0; }
-        .panel[data-style="box"] .orp { text-shadow:none; text-decoration-thickness:.07em; text-underline-offset:.12em; }
+        .panel[data-style="box"] .orp { text-shadow:none; }
         .panel[data-style="box"] .current-word[data-empty] > span { background:transparent; }
         .panel[data-style="box"] .ghost-word { font-weight:700; text-shadow:0 1px 3px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.6); }
 
@@ -815,16 +875,12 @@
           text-shadow:none; border-radius:0; padding:0; line-height:1.02;
         }
         /* v1.3 whole-word negatives: the overlay draws every letter; the panel
-           keeps only the focus letter's underline so the focus point stays marked. */
+           keeps only the focus marker (v1.13) so the focus point stays marked. */
         .panel[data-highlight-style="negative-word"] .current-word,
         .panel[data-highlight-style="negative-word-block"] .current-word { text-shadow:none; -webkit-text-stroke:0; }
         .panel[data-highlight-style="negative-word"] .current-word > span,
         .panel[data-highlight-style="negative-word-block"] .current-word > span {
           color:transparent; -webkit-text-stroke:0; text-shadow:none; background:transparent!important;
-        }
-        .panel[data-highlight-style="negative-word"] .orp,
-        .panel[data-highlight-style="negative-word-block"] .orp {
-          text-decoration:underline; text-decoration-color:var(--orp-color); text-decoration-thickness:.08em; text-underline-offset:.14em;
         }
 
 
@@ -1057,6 +1113,14 @@
           max-width:100%; min-height:34px; padding:6px 10px; border:1px solid var(--ui-line); border-radius:10px;
           background:#2a2a30; color:var(--ui-text); cursor:pointer;
         }
+        /* v1.13: the installed-font name field matches the drop-downs. */
+        .setting input[type="text"] {
+          width:100%; box-sizing:border-box; min-height:34px; padding:6px 10px; border:1px solid var(--ui-line); border-radius:10px;
+          background:#2a2a30; color:var(--ui-text);
+        }
+        .setting input[type="text"]::placeholder { color:var(--ui-muted); }
+        .setting select:disabled { opacity:.5; cursor:not-allowed; }
+        .custom-font-setting[hidden] { display:none; }
         .value { min-width:58px; color:var(--ui-text); font-variant-numeric:tabular-nums; text-align:right; font-size:12px; }
         .check-setting { display:flex; align-items:center; gap:9px; color:var(--ui-text); font-size:13px; min-height:28px; cursor:pointer; }
         .check-setting input { accent-color:var(--orp-color); width:16px; height:16px; margin:0; cursor:pointer; }
@@ -1098,6 +1162,8 @@
         @media (forced-colors:active) {
           .control-dock, .settings, .status.notice, .toggle { border:1px solid CanvasText; background:Canvas; color:CanvasText; }
           .orp { color:Highlight; }
+          .focus-mark, .focus-mark::after { background:Highlight!important; box-shadow:none!important; forced-color-adjust:none; }
+          .panel[data-marker="caret"] .focus-mark, .panel[data-marker="arrow-down"] .focus-mark { background:transparent!important; }
         }
         @media (max-width:650px) {
           .panel { width:98vw; padding:0 3px; }
@@ -1122,7 +1188,7 @@
           <span class="speaker-name" aria-hidden="true" hidden></span>
           <span class="ghost-word far left" data-slot="0"></span>
           <span class="ghost-word near left" data-slot="1"></span>
-          <div class="current-word" data-empty="true"><span class="before"></span><span class="orp">•</span><span class="after"></span></div>
+          <div class="current-word" data-empty="true"><span class="before"></span><span class="orp">•</span><span class="after"></span><i class="focus-mark" aria-hidden="true"></i></div>
           <span class="gap-marker" aria-hidden="true"><i></i><i></i><i></i></span>
           <div class="karaoke" aria-hidden="true" data-empty="true">
             <div class="k-above"></div>
@@ -1243,6 +1309,22 @@
                 <option value="atkinson">Atkinson Hyperlegible</option>
                 <option value="andika">Andika</option>
                 <option value="opendyslexic">OpenDyslexic</option>
+                <option value="custom">A font on your computer…</option>
+              </select>
+            </label>
+            <label class="setting custom-font-setting" for="fovea-custom-font" hidden>
+              <span>Font name</span>
+              <input id="fovea-custom-font" type="text" maxlength="64" spellcheck="false" autocomplete="off" placeholder="For example: Comic Neue" aria-describedby="fovea-custom-font-help">
+              <span class="size-help" id="fovea-custom-font-help">Type the name of a font installed on this computer, such as one you downloaded from Google Fonts. Fovea never downloads fonts.</span>
+              <span class="size-help custom-font-status" role="status" aria-live="polite"></span>
+            </label>
+            <label class="setting" for="fovea-text-case">
+              <span>Letter case</span>
+              <select id="fovea-text-case">
+                <option value="as-is" selected>As written (default)</option>
+                <option value="lower">all lowercase</option>
+                <option value="upper">ALL CAPITALS</option>
+                <option value="small-caps">Small capitals</option>
               </select>
             </label>
             <label class="setting" for="fovea-word-size">
@@ -1312,7 +1394,7 @@
             <label class="setting" for="fovea-highlight-style">
               <span>Focus effect (incl. photo negative)</span>
               <select id="fovea-highlight-style">
-                <option value="underline" selected>Coloured letter, underlined</option>
+                <option value="underline" selected>Coloured letter</option>
                 <option value="inverted">Letter on a solid colour block</option>
                 <optgroup label="Photo negative (inverts the video behind it)">
                   <option value="negative-character">Negative focus letter</option>
@@ -1321,6 +1403,19 @@
                   <option value="negative-word-block">Whole word on a negative box</option>
                 </optgroup>
               </select>
+            </label>
+            <label class="setting" for="fovea-focus-marker">
+              <span>Focus marker</span>
+              <select id="fovea-focus-marker" aria-describedby="fovea-focus-marker-help">
+                <option value="underscore" selected>Underscore (default)</option>
+                <option value="spaced">Underscore, set lower</option>
+                <option value="overscore">Line above the letter</option>
+                <option value="caret">Up arrow ^ under the letter</option>
+                <option value="arrow-down">Down arrow above the letter</option>
+                <option value="dot">Dot under the letter</option>
+                <option value="none">None (colour only)</option>
+              </select>
+              <span class="size-help" id="fovea-focus-marker-help">The marker stays on one line from word to word. With None, only the colour marks the letter. The solid block and negative letter styles mark the letter themselves, so they show no marker.</span>
             </label>
             <label class="setting" for="fovea-highlight-color">
               <span>Custom colour</span>
@@ -1595,6 +1690,11 @@
       conversationMode: shadow.querySelector('#fovea-conversation-mode'),
       speakerTwoColor: shadow.querySelector('#fovea-speaker-two-color'),
       highlightStyle: shadow.querySelector('#fovea-highlight-style'),
+      focusMarker: shadow.querySelector('#fovea-focus-marker'),
+      textCase: shadow.querySelector('#fovea-text-case'),
+      customFont: shadow.querySelector('#fovea-custom-font'),
+      customFontSetting: shadow.querySelector('.custom-font-setting'),
+      customFontStatus: shadow.querySelector('.custom-font-status'),
       fontFamily: shadow.querySelector('#fovea-font-family'),
       captionStyle: shadow.querySelector('#fovea-caption-style'),
       timingHelp: shadow.querySelector('.timing-help'),
@@ -1956,13 +2056,33 @@
         ? event.currentTarget.value
         : 'underline';
       state.ui.panel.dataset.highlightStyle = effectiveHighlightStyle();
+      syncMarkerControls();
       if (state.highlightStyle !== effectiveHighlightStyle()) {
         setStatus('Photo negative is not available in this display mode; showing a solid colour block instead.');
       }
       syncNegativeHighlight();
     });
     state.ui.fontFamily.addEventListener('change', (event) => {
-      state.fontFamily = BUNDLED_FONTS[event.currentTarget.value] !== undefined ? event.currentTarget.value : 'default';
+      const value = event.currentTarget.value;
+      state.fontFamily = value === 'custom' || BUNDLED_FONTS[value] !== undefined ? value : 'default';
+      applyFontChoice(true);
+    });
+    state.ui.focusMarker.addEventListener('change', (event) => {
+      state.focusMarker = E.sanitizeSettings({ focusMarker: event.currentTarget.value }, DEFAULTS).focusMarker;
+      applyMarkerChoice();
+    });
+    state.ui.textCase.addEventListener('change', (event) => {
+      state.textCase = E.sanitizeSettings({ textCase: event.currentTarget.value }, DEFAULTS).textCase;
+      applyMarkerChoice();
+    });
+    state.ui.customFont.addEventListener('change', (event) => {
+      const name = E.cleanFontName(event.currentTarget.value);
+      if (name === null) {
+        state.ui.customFontStatus.textContent = t('Use letters, numbers, spaces and hyphens only.');
+        return;
+      }
+      state.customFont = name;
+      event.currentTarget.value = name;
       applyFontChoice(true);
     });
     state.ui.autoCaptions.addEventListener('change', (event) => {
@@ -2085,6 +2205,10 @@
     state.ui.highlightColor.value = state.highlightColor;
     state.ui.highlightStyle.value = state.highlightStyle;
     state.ui.panel.dataset.highlightStyle = effectiveHighlightStyle();
+    state.ui.focusMarker.value = state.focusMarker;
+    state.ui.textCase.value = state.textCase;
+    state.ui.customFont.value = state.customFont;
+    applyMarkerChoice();
     state.ui.panel.style.setProperty('--ghost-opacity', String(state.contextOpacity / 100));
     state.ui.panel.style.setProperty('--orp-color', state.highlightColor);
     updateHighlightContrast();
@@ -2337,6 +2461,8 @@
     target.style.letterSpacing = sourceStyle.letterSpacing;
     target.style.fontVariantLigatures = 'none';
     target.style.fontKerning = sourceStyle.fontKerning;
+    target.style.textTransform = sourceStyle.textTransform;
+    target.style.fontVariantCaps = sourceStyle.fontVariantCaps;
   }
 
   function syncNegativeHighlight() {
@@ -2445,6 +2571,8 @@
     overlay.style.fontStyle = orpStyle.fontStyle;
     overlay.style.lineHeight = '1';
     overlay.style.letterSpacing = orpStyle.letterSpacing;
+    overlay.style.textTransform = orpStyle.textTransform;
+    overlay.style.fontVariantCaps = orpStyle.fontVariantCaps;
     overlay.style.fontVariantLigatures = 'none';
     overlay.style.opacity = wordStyle.opacity;
     overlay.style.borderRadius = style === 'negative-block' ? '3px' : '0';
@@ -2513,18 +2641,116 @@
   function applyFontChoice(announce) {
     if (!state.ui) return;
     const key = state.fontFamily;
+    state.ui.customFontSetting.hidden = key !== 'custom';
+    if (key === 'custom') {
+      applyCustomFont(announce);
+      return;
+    }
     state.ui.panel.dataset.font = key;
     if (key === 'default' || !BUNDLED_FONTS[key]) {
       if (announce) setStatus('Monospace reading font');
-      window.requestAnimationFrame(applyReaderAnchor);
+      window.requestAnimationFrame(() => { updateMarkerMetrics(); applyReaderAnchor(); });
       return;
     }
     loadBundledFont(key).then((ok) => {
       if (!state.ui || state.fontFamily !== key) return;
       if (announce) setStatus(ok ? `${BUNDLED_FONTS[key].label} font in use` : `${BUNDLED_FONTS[key].label} could not load; using the default font`);
       if (!ok) state.ui.panel.dataset.font = 'default';
-      window.requestAnimationFrame(() => { applyReaderAnchor(); syncNegativeHighlight(); });
+      window.requestAnimationFrame(() => { updateMarkerMetrics(); applyReaderAnchor(); syncNegativeHighlight(); });
     });
+  }
+
+  // v1.13: a font installed on the viewer's computer, by name. Fovea never
+  // downloads it: the browser uses the installed copy, or Montserrat if there
+  // is none. (Loading fonts from Google Fonts would send every viewer's
+  // address to Google and break Fovea's no-network promise; installing a
+  // Google font on the computer and naming it here gives the same choice.)
+  function applyCustomFont(announce) {
+    const name = state.customFont;
+    const panel = state.ui.panel;
+    if (!name) {
+      panel.dataset.font = 'montserrat';
+      panel.style.removeProperty('--custom-font');
+      state.ui.customFontStatus.textContent = t('Type a font name, then press Enter.');
+      loadBundledFont('montserrat').then(() => window.requestAnimationFrame(() => { updateMarkerMetrics(); applyReaderAnchor(); }));
+      return;
+    }
+    panel.style.setProperty('--custom-font', JSON.stringify(name));
+    panel.dataset.font = 'custom';
+    const installed = localFontInstalled(name);
+    const message = installed
+      ? t('{font} is in use.', { font: name })
+      : t('{font} was not found on this computer, so Montserrat is shown. Check the spelling, or install the font and reload the page.', { font: name });
+    state.ui.customFontStatus.textContent = message;
+    if (announce) setStatus(message);
+    // Montserrat is the fallback, so make sure it is loaded too.
+    loadBundledFont('montserrat').then(() => window.requestAnimationFrame(() => { updateMarkerMetrics(); applyReaderAnchor(); syncNegativeHighlight(); }));
+  }
+
+  /** True if the browser draws this family differently from both generic fallbacks. */
+  function localFontInstalled(name) {
+    try {
+      const ctx = (localFontInstalled.canvas ||= document.createElement('canvas')).getContext('2d');
+      const sample = 'mmmmmmmmmlli WQgy 0123';
+      return ['monospace', 'serif'].some((generic) => {
+        ctx.font = `72px ${generic}`;
+        const base = ctx.measureText(sample).width;
+        ctx.font = `72px ${JSON.stringify(name)}, ${generic}`;
+        return Math.abs(ctx.measureText(sample).width - base) > 0.5;
+      });
+    } catch (_) {
+      return true;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // v1.13 focus marker and letter case
+  // ---------------------------------------------------------------------------
+
+  function applyMarkerChoice() {
+    if (!state.ui) return;
+    state.ui.panel.dataset.marker = state.focusMarker;
+    state.ui.panel.dataset.case = state.textCase;
+    syncMarkerControls();
+    window.requestAnimationFrame(() => { updateMarkerMetrics(); fitCurrentWord(); applyReaderAnchor(); syncNegativeHighlight(); });
+  }
+
+  /** The marker setting does nothing for the block and negative-letter styles, so say so. */
+  function syncMarkerControls() {
+    if (!state.ui?.focusMarker) return;
+    const style = effectiveHighlightStyle();
+    state.ui.focusMarker.disabled = style === 'inverted' || style === 'negative-character' || style === 'negative-block';
+  }
+
+  /**
+   * Measure the reading font once (on font or letter case change) so the
+   * marker sits just clear of the lowest descender or the highest ascender.
+   * The word's line box is centred in the reader, and the baseline sits
+   * (ascent - descent) / 2 below that centre (CSS half-leading). Values are
+   * shares of the text size, so they hold at any size; they are not
+   * re-measured per word, which keeps the marker on one line.
+   */
+  function updateMarkerMetrics() {
+    const word = state.ui?.currentWord;
+    if (!word) return;
+    try {
+      const style = getComputedStyle(word);
+      const ctx = (updateMarkerMetrics.canvas ||= document.createElement('canvas')).getContext('2d');
+      const size = 200;
+      ctx.font = `${style.fontWeight} ${size}px ${style.fontFamily}`;
+      const caps = state.textCase === 'upper' || state.textCase === 'small-caps';
+      const low = ctx.measureText(caps ? 'HQJ' : 'gjpqyQJ');
+      const high = ctx.measureText(caps && state.textCase === 'upper' ? 'HTIJ' : 'bdfhklHT');
+      const ascent = low.fontBoundingBoxAscent;
+      const descent = low.fontBoundingBoxDescent;
+      if (!(ascent > 0) || !(descent >= 0)) return;
+      const baseline = (ascent - descent) / 2;
+      const clamp = (value) => Math.min(0.9, Math.max(0.2, value));
+      const desc = clamp((baseline + Math.max(0, low.actualBoundingBoxDescent)) / size);
+      const asc = clamp((high.actualBoundingBoxAscent - baseline) / size);
+      state.ui.panel.style.setProperty('--fm-desc', desc.toFixed(3));
+      state.ui.panel.style.setProperty('--fm-asc', asc.toFixed(3));
+    } catch (_) { /* the CSS defaults stay */ }
   }
 
   function syncHighlightPresetSelect() {
@@ -5221,12 +5447,19 @@
     if (NEGATIVE_STYLES.includes(effectiveHighlightStyle())) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     try {
-      word.getAnimations?.().forEach((animation) => animation.cancel());
-      word.animate(
-        // Scale only: no opacity or brightness change, so there is no flicker.
-        [{ transform: 'scale(0.88)' }, { transform: 'scale(1.04)', offset: 0.6 }, { transform: 'scale(1)' }],
-        { duration: 120, easing: 'ease-out' }
-      );
+      // v1.13: the letters pop, the focus marker does not (it stays on its
+      // line). Each part scales about the word's centre, so together they
+      // move exactly as the whole word did.
+      const centre = word.clientWidth / 2;
+      [state.ui.before, state.ui.orp, state.ui.after].forEach((part) => {
+        part.getAnimations?.().forEach((animation) => animation.cancel());
+        part.style.transformOrigin = `${centre - part.offsetLeft}px 60%`;
+        part.animate(
+          // Scale only: no opacity or brightness change, so there is no flicker.
+          [{ transform: 'scale(0.88)' }, { transform: 'scale(1.04)', offset: 0.6 }, { transform: 'scale(1)' }],
+          { duration: 120, easing: 'ease-out' }
+        );
+      });
     } catch (_) { /* animation is decorative */ }
   }
 

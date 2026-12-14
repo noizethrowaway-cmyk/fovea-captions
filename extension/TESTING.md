@@ -1,16 +1,32 @@
-# Fovea v1.12.0 test guide
+# Fovea v1.13.0 test guide
 
 Tests are grouped by what they actually exercise. **No automated test ran on live YouTube.** v1.1 to v1.4 were tried live by the owner (v1.4's automatic timing worked well; very long phrases fell behind, which v1.5 aims to fix). Later versions have been run on the mock page only, apart from the owner's own use. Shorts support was built from published page details and a mock Short, not a real one.
 
-| Layer | What it is | Result for v1.12.0 |
+| Layer | What it is | Result for v1.13.0 |
 | --- | --- | --- |
-| Unit | `engine.js` and `i18n.js` pure functions in Node 22 (`node --test tests/engine.test.js`) | 110 / 110 pass |
-| Mock browser | The unpacked extension loaded into headless Chromium (Playwright build), on a **fake** YouTube page served at `https://www.youtube.com/watch?v=mock` with a generated test video and a strict page policy (Trusted Types, `font-src 'self'`, `connect-src 'self'`) | 103 / 103 pass |
+| Unit | `engine.js` and `i18n.js` pure functions in Node 22 (`node --test tests/engine.test.js`) | 112 / 112 pass |
+| Mock browser | The unpacked extension loaded into headless Chromium (Playwright build), on a **fake** YouTube page served at `https://www.youtube.com/watch?v=mock` with a generated test video and a strict page policy (Trusted Types, `font-src 'self'`, `connect-src 'self'`) | 109 / 109 pass |
 | Web video test build | The web-video test zip loaded into headless Chromium, on a **fake** course page (`https://lessons.example.com`) with an HTML5 video and a WebVTT subtitle track (`node tests/web-video.mock.test.js <folder>`) | 6 / 6 pass |
 | Static | `node --check`, manifest JSON, referenced-file check | Clean |
 | Live YouTube | Real videos in desktop Chrome | **Not run** (not possible from the build environment) |
 
-The test harness (tests, mock page, test video, v1.0 reference copy) ships separately as `fovea-dev-tests-v1.12.zip`, not inside the extension. Unzip it next to the extension folder `fovea-captions-extension-v1.12`. The web video test build has its own test file in the same harness (`tests/web-video.mock.test.js`), run against the unzipped `fovea-captions-web-video-test-v1.12` folder.
+The test harness (tests, mock page, test video, v1.0 reference copy) ships separately as `fovea-dev-tests-v1.13.zip`, not inside the extension. Unzip it next to the extension folder `fovea-captions-extension-v1.13`. The web video test build has its own test file in the same harness (`tests/web-video.mock.test.js`), run against the unzipped `fovea-captions-web-video-test-v1.13` folder.
+
+## v1.13 additions
+
+Unit (2 new): YouTube's "Click for settings" notice is recognised in five languages, while speech such as "click the settings icon" and long text are not; the focus marker, letter case and installed-font settings are validated (unknown values fall back to Underscore and As written); font names are trimmed, and names that could break out of CSS quoting (quotes, backslashes, semicolons, brackets) or are over 64 characters are refused; profiles leave the new settings alone.
+
+Mock browser (6 new, 2 updated):
+
+1. The marker's top edge is the same to a half pixel for "cat", "yoga", "giggly", a shouted "WOW!" and a long word that shrinks to fit; it is centred under the focus letter, below the measured lowest descender with a gap, and at least 11% of the text size thick.
+2. With Reduce motion off, the landing pop animates the letters for several frames while the marker's position never changes.
+3. Each marker style is in place: Underscore, Underscore set lower (lower by at least 10% of the text size), Line above (clear of the measured ascenders), ^ under, down arrow above, dot under, None hidden; the solid block and negative letter styles hide the marker and grey out the setting; the negative whole word keeps it.
+4. Letter case: lowercase, ALL CAPITALS and Small capitals set the reader's and side words' look, and the focus letter stays the one chosen from the words as written.
+6. YouTube's notice: caption windows built like the player's ("English (auto-generated)" / "Click for settings", in text or with the gear icon) are skipped and the status says "Waiting for captions…"; a real caption window beside the notice is read, and so is speech about settings. The same test fails on v1.12 (the reader showed "settings").
+5. A font on your computer: the name field shows only for that choice; an installed font (DejaVu Sans) is used and reported; a missing font is reported and Montserrat is shown; a name with CSS characters is refused and the previous name kept; no network request is made.
+- Updated: the v1.3 Bold outline colour test now measures the marker bar itself; the v1.3 negative whole word test checks the marker is shown instead of a text underline.
+
+Not tested: real Windows and macOS system fonts (the monospace font on those systems is measured the same way, but only Linux fonts were available here), and live YouTube.
 
 ## v1.12 additions
 

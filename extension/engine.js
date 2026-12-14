@@ -626,7 +626,12 @@
     pauseMarker: { type: 'boolean' },
     pauseAfterSeconds: { type: 'enum', values: [2, 3, 4, 5] },
     theme: { type: 'enum', values: ['warm', 'blue-yellow', 'cyan', 'mono', 'cvd-orange', 'cvd-blue'] },
-    fontFamily: { type: 'enum', values: ['montserrat', 'default', 'lexend', 'atkinson', 'andika', 'opendyslexic'] },
+    fontFamily: { type: 'enum', values: ['montserrat', 'default', 'lexend', 'atkinson', 'andika', 'opendyslexic', 'custom'] },
+    // v1.13: the name of a font installed on the viewer's computer (fontFamily 'custom').
+    customFont: { type: 'fontname' },
+    // v1.13: how the focus letter is marked, and the letter case of the reader's words.
+    focusMarker: { type: 'enum', values: ['underscore', 'spaced', 'overscore', 'caret', 'arrow-down', 'dot', 'none'] },
+    textCase: { type: 'enum', values: ['as-is', 'lower', 'upper', 'small-caps'] },
     captionStyle: { type: 'enum', values: ['pop', 'box', 'classic'] },
     highlightColor: { type: 'color' },
     highlightStyle: { type: 'enum', values: ['underline', 'inverted', 'negative-character', 'negative-block', 'negative-word', 'negative-word-block'] },
@@ -665,6 +670,10 @@
       case 'enum': return rule.values.includes(value) ? { ok: true, value } : { ok: false };
       case 'color': return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
         ? { ok: true, value: value.toLowerCase() } : { ok: false };
+      case 'fontname': {
+        const name = cleanFontName(value);
+        return name !== null ? { ok: true, value: name } : { ok: false };
+      }
       case 'number': {
         if (typeof value !== 'number' || !Number.isFinite(value)) return { ok: false };
         const clamped = Math.min(rule.max, Math.max(rule.min, value));
@@ -673,6 +682,20 @@
       }
       default: return { ok: false };
     }
+  }
+
+  /**
+   * v1.13: a font family name typed by the viewer ("Comic Neue"). Letters,
+   * digits, spaces, hyphens, underscores and dots only, at most 64 characters,
+   * so the name can be quoted safely in CSS. Spaces are collapsed. Returns
+   * '' for an empty name and null for an invalid one.
+   */
+  function cleanFontName(value) {
+    if (typeof value !== 'string') return null;
+    const name = value.replace(/\s+/g, ' ').trim();
+    if (name === '') return '';
+    if (name.length > 64 || !/^[\p{L}\p{N} ._-]+$/u.test(name)) return null;
+    return name;
   }
 
   /**
@@ -1812,6 +1835,7 @@
     clampAutoAnchorY,
     SETTINGS_SCHEMA,
     sanitizeSettings,
+    cleanFontName,
     migrateSettings,
     isPreTextSizeSettings,
     wordSizePxFor,
