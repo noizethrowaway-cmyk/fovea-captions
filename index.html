@@ -99,6 +99,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 .panelx{background:#21133a;border:1px solid #34224f;border-radius:16px;padding:16px}
 .panelx h3{font-size:14px;margin:14px 0 8px;color:#c9b9e2;font-family:system-ui,sans-serif;font-weight:700}
 .panelx h3:first-child{margin-top:0}
+.new{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#ffd23f;color:#1d1030;font-size:11px;font-weight:800;vertical-align:1px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{min-height:40px;padding:8px 12px;border-radius:999px;border:1.5px solid #4a3470;background:transparent;color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer}
 .chips button[aria-pressed=true]{background:#fff;color:#1d1030;border-color:#fff}
@@ -169,6 +170,10 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
       <div class="chips"><button type="button" data-g="look" data-v="pop">Bold outline</button><button type="button" data-g="look" data-v="box">Caption box</button><button type="button" data-g="look" data-v="classic">Classic</button></div>
       <h3>Font</h3>
       <div class="chips"><button type="button" data-g="font" data-v="montserrat">Montserrat</button><button type="button" data-g="font" data-v="lexend">Lexend</button><button type="button" data-g="font" data-v="atkinson">Atkinson</button><button type="button" data-g="font" data-v="opendyslexic">OpenDyslexic</button></div>
+      <h3>Focus marker <span class="new">new</span></h3>
+      <div class="chips"><button type="button" data-g="marker" data-v="underscore">Underscore</button><button type="button" data-g="marker" data-v="overscore">Line above</button><button type="button" data-g="marker" data-v="caret">^ under</button><button type="button" data-g="marker" data-v="arrow-down">Arrow above</button><button type="button" data-g="marker" data-v="dot">Dot</button><button type="button" data-g="marker" data-v="none">None</button><button type="button" data-g="marker" data-v="block">Block</button></div>
+      <h3>Letter case <span class="new">new</span></h3>
+      <div class="chips"><button type="button" data-g="case" data-v="as-is">As written</button><button type="button" data-g="case" data-v="lower">lowercase</button><button type="button" data-g="case" data-v="upper">ALL CAPS</button><button type="button" data-g="case" data-v="small-caps">Small caps</button></div>
       <h3>Focus letter colour</h3>
       <div class="chips"><button type="button" class="sw" data-g="colour" data-v="#ff665d" aria-label="Coral" style="background:#ff665d"></button><button type="button" class="sw" data-g="colour" data-v="#facc15" aria-label="Yellow" style="background:#facc15"></button><button type="button" class="sw" data-g="colour" data-v="#06b6d4" aria-label="Cyan" style="background:#06b6d4"></button><button type="button" class="sw" data-g="colour" data-v="#ec4899" aria-label="Pink" style="background:#ec4899"></button><button type="button" class="sw" data-g="colour" data-v="#22c55e" aria-label="Green" style="background:#22c55e"></button></div>
       <h3>Reader box</h3>
@@ -273,7 +278,11 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     ["#ff7a59", "One word, one focus letter", "Every word lands in the same spot with a coloured focus letter. Faded neighbour words give context if you want them."],
     ["#f0388f", "Smart timing", "Fovea reads the caption track YouTube already loaded, so each word shows as it's spoken. Whole-phrase captions are spread out at the speaker's pace. Or set a steady 80 to 600 words per minute."],
     ["#7b3fe4", "Karaoke mode", "Stage with a bouncing ball, Sing-along word, or Lyric scroll. Sing along to any captioned music video."],
-    ["#ffd23f", "Your look", "Bold outline, caption box or classic. Any colour, colour blocks and photo-negative focus effects."],
+    ["#ffd23f", "Your look", "Bold outline, caption box or classic. Any colour, colour blocks and photo-negative focus effects. Mark the focus letter with an underscore, a line above, an arrow, a dot or nothing at all; it stays perfectly still from word to word."],
+    ["#a3e635", "Your letters, your font", "As written, lowercase, ALL CAPS or small caps. Use any font installed on your computer (like one from Google Fonts) without Fovea downloading anything."],
+    ["#fb7185", "Expressive captions", "Shouted words land bigger, and sound cues show an icon: [Applause] 👏, (laughs) 😄, [door knocks] 🚪."],
+    ["#60a5fa", "Two languages at once", "Read one caption language with a second one underneath, great for language learners. Save a transcript with times in one click."],
+    ["#c084fc", "One-tap setups", "Dyslexia friendly, Low vision, Fast reader and Calm profiles, each with Undo. Interface in English, Español and Français."],
     ["#ff9f1c", "Sized to your video", "Text is a share of the video (2 to 15%, 6% by default), so it grows in full screen and shrinks in a small window. Large print in one click, or hold Ctrl and scroll."],
     ["#e11d48", "Move it, resize it", "The reader box fits the words, so you can drag it left, right, up or down, out of the way. Resize it from Settings → Look → Reader box size. It always stays inside the video."],
     ["#36e5ff", "Conversation mode", "When captions mark a new speaker, the focus letter changes colour, so you can tell who's talking. Optional, and offered when a video looks like a conversation."],
@@ -302,6 +311,8 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
     ["Does it work on every video?", "It works on any YouTube video, livestream or Short that has captions, including auto-generated ones. It can't create captions for videos that have none, and it tells you when captions are missing."],
     ["Is karaoke timing exact?", "When YouTube has loaded the video's whole caption track (most videos, not live streams), Fovea follows its timing, so each line shows before it is sung. Otherwise it paces words from when captions change, which is a good estimate and can run a little ahead of or behind the singer."],
     ["Can I move the captions out of the way?", "Yes. The reader is only as wide as the words, so drag it left, right, up or down. To set its width yourself, open Settings → Look → Reader box size and choose Resize the box on the video. Size and place are kept as a share of the video, so they follow the player into full screen and back."],
+    ["Can I use my own font, like one from Google Fonts?", "Yes. Install the font on your computer, then pick Settings → Look → Reading font → A font on your computer and type its name. Fovea never downloads fonts itself, so nothing about you is sent to a font service."],
+    ["Can I change or hide the line under the focus letter?", "Yes. Settings → Look → Focus marker: an underscore (set close or lower), a line above the letter, an up or down arrow, a dot, or none. Or choose the solid colour block as the focus effect."],
     ["Does it listen to my microphone?", "No. Fovea never uses the microphone, camera or the video's audio."],
     ["How do I turn it off?", "Click the eye button or the toolbar icon again, or press Alt+Shift+F. You can change the shortcut at chrome://extensions/shortcuts."],
     ["Does it help with dyslexia or ADHD?", "Some people find one word at a time and the readability fonts easier to follow. It isn't a medical treatment, and everyone is different, so try the settings and see what suits you."],
@@ -331,6 +342,9 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 </script>
 <script src="demo/demo-shim.js"></script>
 <script src="demo/fovea/engine.js"></script>
+<script src="demo/fovea/i18n.js"></script>
+<script src="demo/fovea/i18n-es.js"></script>
+<script src="demo/fovea/i18n-fr.js"></script>
 <script src="demo/fovea/adapters/youtube.js"></script>
 <script src="demo/demo-adapter.js"></script>
 <script src="demo/fovea/content.js"></script>

@@ -47,6 +47,47 @@
     return Boolean(style && (style.display === 'none' || style.visibility === 'hidden'));
   }
 
+  // v1.13: when captions come on, YouTube's player shows a short notice in
+  // the caption area ("English (auto-generated)" / "Click [gear] for
+  // settings") using the same caption segments as real captions. Fovea read
+  // it as words, so a new video could start by showing "settings". A caption
+  // window is the notice if a segment holds the gear icon, or if its text is
+  // the "click ... settings" hint (English and the interface languages
+  // YouTube uses most). The whole window (with the track name line) is skipped.
+  const CAPTION_WINDOW = '.caption-window';
+  // Tight patterns, so speech such as "click the settings icon" is still read:
+  // the hint is short, and only a gap for the icon sits between its parts.
+  const NOTICE_TEXT = new RegExp([
+    '\\b(click|tap)\\s.{0,4}\\s?for settings\\b',
+    '\\b(haz clic|toca)( en)?\\s.{0,4}\\s?para (ver la |abrir la )?configuración\\b',
+    '\\b(cliquez|appuyez)( sur)?\\s.{0,4}\\s?pour (afficher les |accéder aux )?paramètres\\b',
+    '\\b(klicke|tippe)( auf)?\\s.{0,4}\\s?für einstellungen\\b',
+    '\\b(clique|toque)( em)?\\s.{0,4}\\s?para (ver as )?configurações\\b'
+  ].join('|'), 'iu');
+
+  /** True for YouTube's own "Click [gear] for settings" hint (short text only). */
+  function isPlayerNotice(text) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    return clean.length <= 90 && NOTICE_TEXT.test(clean);
+  }
+
+  function noticeWindow(win) {
+    if (win.querySelector(`${CAPTION_SEGMENT} svg, ${CAPTION_SEGMENT} img, ${CAPTION_SEGMENT} [class*="icon"]`)) return true;
+    return isPlayerNotice(win.textContent);
+  }
+
+  /** The caption segments Fovea should read: every window except the player's own notice. */
+  function captionSegments(container) {
+    if (!container) return [];
+    const windows = Array.from(container.querySelectorAll(CAPTION_WINDOW));
+    if (!windows.length) {
+      const all = Array.from(container.querySelectorAll(CAPTION_SEGMENT));
+      return isPlayerNotice(all.map((s) => s.textContent || '').join(' ')) ? [] : all;
+    }
+    return windows.filter((win) => !noticeWindow(win))
+      .flatMap((win) => Array.from(win.querySelectorAll(CAPTION_SEGMENT)));
+  }
+
   const youtube = {
     id: 'youtube',
     label: 'YouTube',
@@ -109,7 +150,7 @@
 
     readCaptionText(container) {
       if (!container) return '';
-      return Array.from(container.querySelectorAll(CAPTION_SEGMENT))
+      return captionSegments(container)
         .map((segment) => segment.textContent || '')
         .join(' ')
         .replace(/\s+/g, ' ')
@@ -117,12 +158,14 @@
     },
 
     hasCaptionSegments(container) {
-      return Boolean(container?.querySelector(CAPTION_SEGMENT));
+      return captionSegments(container).length > 0;
     },
+
+    isPlayerNotice,
 
     captionRects(container) {
       if (!container) return [];
-      return Array.from(container.querySelectorAll(CAPTION_SEGMENT))
+      return captionSegments(container)
         .map((segment) => segment.getBoundingClientRect())
         .filter((rect) => rect.width > 0 && rect.height > 0);
     },

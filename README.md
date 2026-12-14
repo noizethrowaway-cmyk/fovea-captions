@@ -19,6 +19,7 @@
 - 🎤 **Karaoke mode**: Stage with a bouncing ball, Sing-along word (two layouts) and Lyric scroll, from the ♪ mode button. [Music] shows as ♪ ♪ ♪
 - 🎨 **Your look**: bold outline, caption box or classic; any colour; colour blocks and photo-negative focus effects
 - 📖 **Readable for everyone**: Lexend, Atkinson Hyperlegible, Andika and OpenDyslexic built in, colour-blind-safe themes, reduce motion, keyboard control
+- 🎯 **A steady focus marker, your way** (new in 1.13): the underscore stays still and clear of g and y, or pick a line above, an arrow, a dot or none; lowercase, ALL CAPS or small caps; any font installed on your computer
 - 🔊 **Expressive captions** (new in 1.12): shouted words land bigger, and sound cues show an icon: [Applause] 👏, (laughs) 😄, [door knocks] 🚪
 - 🗣️ **Up to four speaker colours, with names** (new in 1.12): when captions say "JOHN:", John keeps his colour and his name shows above the word
 - 🌍 **Two languages at once** (new in 1.12): read one caption language with a second one underneath, for language learners

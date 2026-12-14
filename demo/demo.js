@@ -150,6 +150,13 @@
     if (g === 'colour') { setControl('#fovea-highlight-preset', v); mark('colour', v); }
     if (g === 'context') { setControl('#fovea-context-mode', v); mark('context', v); }
     if (g === 'box') setBox(v);
+    // v1.13: focus marker styles ("Block" is the solid colour block focus effect) and letter case.
+    if (g === 'marker') {
+      setControl('#fovea-highlight-style', v === 'block' ? 'inverted' : 'underline');
+      if (v !== 'block') setControl('#fovea-focus-marker', v);
+      mark('marker', v);
+    }
+    if (g === 'case') { setControl('#fovea-text-case', v); mark('case', v); }
   });
   document.getElementById('demoPower').addEventListener('click', () => { eye()?.click(); setTimeout(syncPower, 50); });
   document.getElementById('demoPlay').addEventListener('click', (e) => {
@@ -171,6 +178,8 @@
     mark('font', q('#fovea-font-family').value);
     mark('colour', q('#fovea-highlight-preset').value);
     mark('context', q('#fovea-context-mode').value);
+    mark('marker', q('#fovea-highlight-style').value === 'inverted' ? 'block' : q('#fovea-focus-marker').value);
+    mark('case', q('#fovea-text-case').value);
     mark('box', q('#fovea-box-size').value === 'auto' ? 'auto' : 'narrow');
     syncPower();
   })();
